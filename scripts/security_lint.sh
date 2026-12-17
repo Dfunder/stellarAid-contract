@@ -221,7 +221,8 @@ while IFS= read -r f; do
     [ -n "$f" ] || continue
     report SL003 CRITICAL "$f" 1 "key material is tracked in git"
 done < <(printf '%s\n' ${TRACKED[@]+"${TRACKED[@]}"} \
-    | grep -Ei '(^|/)(\.env(\..*)?|mnemonic\.txt|[^/]*\.(pem|key|keystore|seed))$' || true)
+    | grep -Ei '(^|/)(\.env(\..*)?|mnemonic\.txt|[^/]*\.(pem|key|keystore|seed))$' || true \
+    | grep -vE '(^|/)\.env\.example$' || true)
 
 # ── Verdict ─────────────────────────────────────────────────────────────────
 printf '\n%s%s%s\n' "$C_BLD" "Result: $FINDINGS finding(s), $VIOLATIONS violation(s)" "$C_OFF"

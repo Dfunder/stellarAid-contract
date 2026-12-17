@@ -72,8 +72,6 @@ use types::{
     MIN_THRESHOLD,
 };
 
-use shared::impl_semver_queries;
-
 /// Retention for collected signatures and their proposal markers: ~90 days at
 /// 6 s/ledger, matching `contracts/analytics`. A proposal that is neither
 /// finalised nor expired is dead well before this.
@@ -187,7 +185,25 @@ impl MultiSigContract {
         Ok(())
     }
 
-    impl_semver_queries!();
+    // Explicit (not `impl_semver_queries!`) so `#[contractimpl]` sees the
+    // methods and exports them plus the generated client methods.
+    pub fn get_version(env: Env) -> shared::upgrade::ContractVersion {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn get_version_metadata(env: Env) -> shared::version::VersionMetadata {
+        shared::version::query_metadata(&env, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn is_version_compatible(env: Env, major: u32, minor: u32, patch: u32) -> bool {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION")).is_compatible_with(
+            &shared::upgrade::ContractVersion {
+                major,
+                minor,
+                patch,
+            },
+        )
+    }
 
     /// Replace the signer set, threshold, and signature lifetime.
     ///
@@ -544,7 +560,9 @@ impl MultiSigContract {
 
     /// One-call operator view: anomaly flag, status, metrics, SLA targets,
     /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no rollback), so it is safe to simulate.
+    /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
+    /// Prefer this over calling detect_anomaly, get_health_metrics,
+    /// get_sla_targets, get_alert_config and get_rollout_state separately.
     pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
         shared::health::health_snapshot(&env)
     }
@@ -552,14 +570,6 @@ impl MultiSigContract {
     ///
     /// Has no rollout side effect: it never triggers a rollback. Call
     /// `evaluate_auto_rollback` to act on an anomaly.
-    /// One-call operator view: anomaly flag, status, metrics, SLA targets,
-    /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
-    /// Prefer this over calling detect_anomaly, get_health_metrics,
-    /// get_sla_targets, get_alert_config and get_rollout_state separately.
-    pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
-        shared::health::health_snapshot(&env)
-    }
     pub fn health_check(env: Env) -> shared::health::HealthReport {
         shared::health::health_check(&env)
     }

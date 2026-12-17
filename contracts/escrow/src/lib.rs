@@ -18,8 +18,6 @@ pub use invariants::InvariantError;
 use errors::EscrowError;
 use storage::{escrow_exists, get_escrow, save_escrow, CommissionStatus, EscrowRecord};
 
-
-
 /// Emit a correlated event `(domain, action, "corr")` carrying a deterministic
 /// correlation id derived from the shared operation key (#661).
 ///
@@ -123,7 +121,25 @@ impl EscrowContract {
         Ok(())
     }
 
-    shared::impl_semver_queries!();
+    // Explicit (not `impl_semver_queries!`) so `#[contractimpl]` sees the
+    // methods and exports them plus the generated client methods.
+    pub fn get_version(env: Env) -> shared::upgrade::ContractVersion {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn get_version_metadata(env: Env) -> shared::version::VersionMetadata {
+        shared::version::query_metadata(&env, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn is_version_compatible(env: Env, major: u32, minor: u32, patch: u32) -> bool {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION")).is_compatible_with(
+            &shared::upgrade::ContractVersion {
+                major,
+                minor,
+                patch,
+            },
+        )
+    }
 
     /// Pause the escrow contract — blocks `create_escrow` and `refund_client`.
     /// Only callable by the escrow admin set during `initialize`.
@@ -869,7 +885,10 @@ impl EscrowContract {
     /// The value is the originally escrowed amount, independent of status
     /// (Locked, PartiallyReleased, Expired, Refunded, ...).
     pub fn get_escrow_amount(env: Env, commission_id: Bytes) -> Result<i128, EscrowError> {
-        Ok(get_escrow(&env, &commission_id)?.amount)
+        if !escrow_exists(&env, &commission_id) {
+            return Err(EscrowError::NotFound);
+        }
+        Ok(storage::get_escrow(&env, &commission_id).amount)
     }
 
     // ── Atomic escrow-to-commission flow (closes #656) ────────────────────
@@ -1003,23 +1022,11 @@ impl EscrowContract {
 
     /// One-call operator view: anomaly flag, status, metrics, SLA targets,
     /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no rollback), so it is safe to simulate.
-    pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
-        shared::health::health_snapshot(&env)
-    /// One-call operator view: anomaly flag, status, metrics, SLA targets,
-    /// alert config and rollout state, all read from the same ledger.
     /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
     /// Prefer this over calling detect_anomaly, get_health_metrics,
     /// get_sla_targets, get_alert_config and get_rollout_state separately.
     pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
         shared::health::health_snapshot(&env)
-    }
-    pub fn health_check(env: Env) -> shared::health::HealthReport {
-        let report = shared::health::health_check(&env);
-        if report.anomaly {
-            shared::rollout::maybe_auto_rollback(&env);
-        }
-        report
     }
     pub fn get_health_metrics(env: Env) -> shared::health::HealthMetrics {
         shared::health::get_metrics(&env)
@@ -1177,6 +1184,8 @@ mod correlation_tests;
 #[cfg(test)]
 mod dispute_tests;
 #[cfg(test)]
+mod dispute_ttl_tests;
+#[cfg(test)]
 mod fee_math_tests;
 #[cfg(test)]
 mod funding_event_tests;
@@ -1184,6 +1193,8 @@ mod funding_event_tests;
 mod integration_tests;
 #[cfg(test)]
 mod invariant_tests;
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod refund_tests;
 #[cfg(test)]

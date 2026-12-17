@@ -10,6 +10,7 @@ use soroban_sdk::{testutils::Address as _, Address, Bytes, Env};
 use crate::errors::EscrowError;
 use crate::storage::{self, CommissionStatus, EscrowRecord, DEFAULT_DISPUTE_TTL_LEDGERS};
 use crate::EscrowContract;
+use soroban_sdk::testutils::storage::Persistent as _;
 
 /// SDK 21 requires storage access to run inside a registered contract.
 fn with_storage<F, R>(f: F) -> R
@@ -229,4 +230,148 @@ fn dispute_ttl_default_is_the_shared_cross_contract_source() {
         DEFAULT_DISPUTE_TTL_LEDGERS,
         shared::dispute::DEFAULT_DISPUTE_TTL_LEDGERS
     );
+}
+
+// ── Atomic commit marker TTL helpers (#656, #988; closes #1227) ─────────────
+
+use crate::cross_contract::{AtomicCommitMarker, AtomicCommitState, ATOMIC_COMMIT_PARTICIPANTS};
+use crate::storage::{atomic_marker_exists as marker_exists, ATOMIC_COMMIT_TTL_LEDGERS};
+
+fn make_marker(env: &Env, id: &Bytes, state: AtomicCommitState) -> AtomicCommitMarker {
+    AtomicCommitMarker {
+        commission_id: id.clone(),
+        state,
+        participants: ATOMIC_COMMIT_PARTICIPANTS,
+        confirmed: 0,
+        created_ledger: env.ledger().sequence(),
+        settled_ledger: None,
+    }
+}
+
+/// A marker id with no stored marker reports absence.
+#[test]
+fn atomic_marker_missing_reports_absence() {
+    with_storage(|env| {
+        assert!(!marker_exists(env, &bytes(env, "no-marker")));
+    });
+}
+
+/// Extending the TTL of a missing marker is a safe no-op (#988): the host's
+/// `extend_ttl` traps on absent keys, so the guarded path must not panic.
+#[test]
+fn atomic_marker_extend_ttl_is_safe_for_missing_marker() {
+    with_storage(|env| {
+        let id = bytes(env, "absent");
+        storage::extend_atomic_marker_ttl(env, &id);
+        assert!(!marker_exists(env, &id));
+    });
+}
+
+/// The unrefreshed read path (`get_atomic_marker`) has no documented fallback,
+/// so a missing marker surfaces as the storage panic callers must guard with
+/// `atomic_marker_exists`.
+#[test]
+#[should_panic(expected = "called `Option::unwrap()` on a `None` value")]
+fn atomic_marker_plain_get_panics_when_missing() {
+    with_storage(|env| {
+        let _ = storage::get_atomic_marker(env, &bytes(env, "never-saved"));
+    });
+}
+
+/// Save → plain get round-trips the marker without changing its fields.
+#[test]
+fn atomic_marker_save_then_plain_get_roundtrips() {
+    with_storage(|env| {
+        let id = bytes(env, "marker-a");
+        let marker = make_marker(env, &id, AtomicCommitState::InProgress);
+        storage::save_atomic_marker(env, &marker);
+
+        let loaded = storage::get_atomic_marker(env, &id);
+        assert_eq!(loaded.commission_id, marker.commission_id);
+        assert_eq!(loaded.state, AtomicCommitState::InProgress);
+        assert_eq!(loaded.participants, ATOMIC_COMMIT_PARTICIPANTS);
+        assert_eq!(loaded.confirmed, 0);
+        assert_eq!(loaded.settled_ledger, None);
+    });
+}
+
+/// The refreshed read (`get_atomic_marker_refreshed`) returns the stored marker
+/// and renews its TTL in the same access (#988, closes #1227).
+#[test]
+fn atomic_marker_refreshed_get_returns_marker_and_renews_ttl() {
+    with_storage(|env| {
+        let id = bytes(env, "marker-b");
+        let marker = make_marker(env, &id, AtomicCommitState::InProgress);
+        let key = storage::DataKey::AtomicCommit(id.clone());
+
+        // Write the marker through raw storage so the entry starts at its
+        // default TTL, distinct from the renewed window.
+        env.storage().persistent().set(&key, &marker);
+        let ttl_before = env.storage().persistent().get_ttl(&key);
+
+        let loaded = storage::get_atomic_marker_refreshed(env, &id);
+        assert_eq!(loaded.state, AtomicCommitState::InProgress);
+        assert_eq!(loaded.commission_id, marker.commission_id);
+
+        let ttl_after = env.storage().persistent().get_ttl(&key);
+        assert!(
+            ttl_after > ttl_before,
+            "refreshed read must renew the marker TTL ({ttl_after} > {ttl_before})"
+        );
+    });
+}
+
+/// The plain read (`get_atomic_marker`) deliberately leaves the TTL alone; only
+/// the refreshed read and the write path renew it.
+#[test]
+fn atomic_marker_plain_get_does_not_renew_ttl() {
+    with_storage(|env| {
+        let id = bytes(env, "marker-c");
+        let marker = make_marker(env, &id, AtomicCommitState::Settled);
+        let key = storage::DataKey::AtomicCommit(id.clone());
+
+        env.storage().persistent().set(&key, &marker);
+        let ttl_before = env.storage().persistent().get_ttl(&key);
+
+        let loaded = storage::get_atomic_marker(env, &id);
+        assert_eq!(loaded.state, AtomicCommitState::Settled);
+
+        let ttl_after = env.storage().persistent().get_ttl(&key);
+        assert_eq!(ttl_after, ttl_before);
+    });
+}
+
+/// Saving a marker renews its TTL, so a written marker never carries the raw
+/// default entry TTL forward (#988).
+#[test]
+fn atomic_marker_save_renews_ttl() {
+    with_storage(|env| {
+        let id = bytes(env, "marker-d");
+        let marker = make_marker(env, &id, AtomicCommitState::InProgress);
+        let key = storage::DataKey::AtomicCommit(id.clone());
+
+        env.storage().persistent().set(&key, &marker);
+        let ttl_before = env.storage().persistent().get_ttl(&key);
+
+        let mut updated = marker;
+        updated.confirmed = ATOMIC_COMMIT_PARTICIPANTS;
+        updated.state = AtomicCommitState::Settled;
+        storage::save_atomic_marker(env, &updated);
+
+        let ttl_after = env.storage().persistent().get_ttl(&key);
+        assert!(
+            ttl_after > ttl_before,
+            "saving a marker must renew its TTL ({ttl_after} > {ttl_before})"
+        );
+        assert_eq!(
+            storage::get_atomic_marker(env, &id).state,
+            AtomicCommitState::Settled
+        );
+    });
+}
+
+/// The marker TTL matches the escrow record TTL window it is documented against.
+#[test]
+fn atomic_marker_ttl_constant_matches_the_escrow_window() {
+    assert_eq!(ATOMIC_COMMIT_TTL_LEDGERS, 432_000);
 }

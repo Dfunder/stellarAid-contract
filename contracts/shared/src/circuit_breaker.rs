@@ -412,13 +412,19 @@ mod tests {
     use super::*;
     use crate::health;
     use crate::pause;
+    use crate::test_env::with_host;
     use soroban_sdk::testutils::Address as _;
     use soroban_sdk::testutils::Ledger as _;
 
-    fn setup() -> Env {
-        let env = Env::default();
-        env.mock_all_auths();
-        env
+    fn breaker_host<F>(f: F)
+    where
+        F: FnOnce(&Env, &Address),
+    {
+        with_host(|env, _| {
+            env.mock_all_auths();
+            let admin = Address::generate(env);
+            f(env, &admin);
+        });
     }
 
     #[test]
@@ -459,187 +465,182 @@ mod tests {
 
     #[test]
     fn is_halted_reflects_pause_flag() {
-        let env = setup();
-        assert!(!is_halted(&env));
+        breaker_host(|env, admin| {
+            assert!(!is_halted(env));
 
-        let admin = Address::generate(&env);
-        pause::pause(&env, &admin);
-        assert!(is_halted(&env));
+            pause::pause(env, admin);
+            assert!(is_halted(env));
 
-        pause::try_unpause(&env, &admin).unwrap();
-        assert!(!is_halted(&env));
+            pause::try_unpause(env, admin).unwrap();
+            assert!(!is_halted(env));
+        });
     }
 
     #[test]
     fn require_not_halted_allows_when_running() {
-        let env = setup();
-        assert!(require_not_halted(&env).is_ok());
+        breaker_host(|env, _| {
+            assert!(require_not_halted(env).is_ok());
+        });
     }
 
     #[test]
     fn require_not_halted_rejects_when_halted() {
-        let env = setup();
-        let admin = Address::generate(&env);
-        pause::pause(&env, &admin);
-        let err = require_not_halted(&env).unwrap_err();
-        assert_eq!(err, CircuitBreakerError::Halted);
+        breaker_host(|env, admin| {
+            pause::pause(env, admin);
+            let err = require_not_halted(env).unwrap_err();
+            assert_eq!(err, CircuitBreakerError::Halted);
+        });
     }
 
     #[test]
     fn halt_and_resume_lifecycle() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: DEFAULT_HALT_ERROR_BPS,
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: DEFAULT_HALT_ERROR_BPS,
-            },
-        );
+            assert!(!is_halted(env));
+            halt(env, admin).unwrap();
+            assert!(is_halted(env));
 
-        assert!(!is_halted(&env));
-        halt(&env, &admin).unwrap();
-        assert!(is_halted(&env));
+            // Halting again should fail
+            let err = halt(env, admin).unwrap_err();
+            assert_eq!(err, CircuitBreakerError::AlreadyHalted);
 
-        // Halting again should fail
-        let err = halt(&env, &admin).unwrap_err();
-        assert_eq!(err, CircuitBreakerError::AlreadyHalted);
+            // Resume
+            resume(env, admin).unwrap();
+            assert!(!is_halted(env));
 
-        // Resume
-        resume(&env, &admin).unwrap();
-        assert!(!is_halted(&env));
-
-        // Resuming again should fail
-        let err = resume(&env, &admin).unwrap_err();
-        assert_eq!(err, CircuitBreakerError::NotHalted);
+            // Resuming again should fail
+            let err = resume(env, admin).unwrap_err();
+            assert_eq!(err, CircuitBreakerError::NotHalted);
+        });
     }
 
     #[test]
     fn auto_halt_triggers_when_threshold_exceeded() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: 500, // 5%
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: 500, // 5%
-            },
-        );
+            // Record 5 errors out of 10 calls (50% error rate, well above 5%)
+            for _ in 0..5 {
+                record_failure(env);
+            }
+            for _ in 0..5 {
+                record_success(env);
+            }
 
-        // Record 5 errors out of 10 calls (50% error rate, well above 5%)
-        for _ in 0..5 {
-            record_failure(&env);
-        }
-        for _ in 0..5 {
-            record_success(&env);
-        }
-
-        assert!(
-            is_halted(&env),
-            "should auto-halt when error rate exceeds threshold"
-        );
-        assert_eq!(last_halt_ledger(&env), env.ledger().sequence());
+            assert!(
+                is_halted(env),
+                "should auto-halt when error rate exceeds threshold"
+            );
+            assert_eq!(last_halt_ledger(env), env.ledger().sequence());
+        });
     }
 
     #[test]
     fn auto_halt_does_not_trigger_below_threshold() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: 500, // 5%
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: 500, // 5%
-            },
-        );
-
-        for _ in 0..95 {
-            record_success(&env);
-        }
-        for _ in 0..5 {
-            record_failure(&env);
-        }
-        // 5% exactly — not above threshold, should not halt
-        assert!(!is_halted(&env));
+            for _ in 0..95 {
+                record_success(env);
+            }
+            for _ in 0..5 {
+                record_failure(env);
+            }
+            // 5% exactly — not above threshold, should not halt
+            assert!(!is_halted(env));
+        });
     }
 
     #[test]
     fn auto_halt_does_not_trigger_with_few_samples() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: 100, // 1% threshold
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: 100, // 1% threshold
-            },
-        );
-
-        // Only 2 samples — below MIN_SAMPLE_FOR_HALT
-        record_failure(&env);
-        record_failure(&env);
-        assert!(!is_halted(&env));
+            // Only 2 samples — below MIN_SAMPLE_FOR_HALT
+            record_failure(env);
+            record_failure(env);
+            assert!(!is_halted(env));
+        });
     }
 
     #[test]
     fn get_state_reports_correct_values() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: 500,
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: 500,
-            },
-        );
+            record_success(env);
+            record_success(env);
+            record_failure(env);
 
-        record_success(&env);
-        record_success(&env);
-        record_failure(&env);
-
-        let state = get_state(&env);
-        assert!(!state.halted);
-        assert_eq!(state.total_calls, 3);
-        assert_eq!(state.ok_count, 2);
-        assert_eq!(state.error_count, 1);
-        assert_eq!(state.halt_error_bps, 500);
+            let state = get_state(env);
+            assert!(!state.halted);
+            assert_eq!(state.total_calls, 3);
+            assert_eq!(state.ok_count, 2);
+            assert_eq!(state.error_count, 1);
+            assert_eq!(state.halt_error_bps, 500);
+        });
     }
 
     #[test]
     fn time_locked_recovery_workflow() {
-        let env = setup();
-        let admin = Address::generate(&env);
+        breaker_host(|env, admin| {
+            set_config(
+                env,
+                &CircuitBreakerConfig {
+                    admin: admin.clone(),
+                    halt_error_bps: 500,
+                },
+            );
 
-        set_config(
-            &env,
-            &CircuitBreakerConfig {
-                admin: admin.clone(),
-                halt_error_bps: 500,
-            },
-        );
+            halt(env, admin).unwrap();
+            assert!(is_halted(env));
 
-        halt(&env, &admin).unwrap();
-        assert!(is_halted(&env));
+            // Schedule a 10-ledger recovery
+            let eta = schedule_recovery(env, admin, 10).unwrap();
+            assert_eq!(eta, env.ledger().sequence() + 10);
 
-        // Schedule a 10-ledger recovery
-        let eta = schedule_recovery(&env, &admin, 10).unwrap();
-        assert_eq!(eta, env.ledger().sequence() + 10);
+            // Resume immediately should fail (recovery pending)
+            let err = resume(env, admin).unwrap_err();
+            assert_eq!(err, CircuitBreakerError::RecoveryPending);
 
-        // Resume immediately should fail (recovery pending)
-        let err = resume(&env, &admin).unwrap_err();
-        assert_eq!(err, CircuitBreakerError::RecoveryPending);
+            // Advance past the lock
+            env.ledger().with_mut(|l| l.sequence_number += 11);
 
-        // Advance past the lock
-        env.ledger().with_mut(|l| l.sequence_number += 11);
-
-        // Now resume should work
-        resume(&env, &admin).unwrap();
-        assert!(!is_halted(&env));
+            // Now resume should work
+            resume(env, admin).unwrap();
+            assert!(!is_halted(env));
+        });
     }
 
     #[test]

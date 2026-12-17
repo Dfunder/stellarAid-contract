@@ -198,98 +198,96 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::test_env::with_host;
     use soroban_sdk::testutils::Address as _;
 
-    fn funded_env() -> (Env, Address) {
-        let env = Env::default();
-        env.mock_all_auths();
-        let admin = Address::generate(&env);
-        (env, admin)
+    fn admin_host<F>(f: F)
+    where
+        F: FnOnce(&Env, &Address, &Address),
+    {
+        with_host(|env, _| {
+            env.mock_all_auths();
+            let admin = Address::generate(env);
+            let successor = Address::generate(env);
+            f(env, &admin, &successor);
+        });
     }
 
     #[test]
     fn propose_then_accept_moves_the_pending_admin() {
-        let (env, admin) = funded_env();
-        let successor = Address::generate(&env);
+        admin_host(|env, admin, successor| {
+            propose(env, admin, successor).unwrap();
+            assert_eq!(pending_admin(env), Some(successor.clone()));
 
-        propose(&env, &admin, &successor).unwrap();
-        assert_eq!(pending_admin(&env), Some(successor.clone()));
-
-        accept(&env, &admin, &successor).unwrap();
-        // The shared layer clears its pending key; the contract installs the
-        // active admin, so nothing is left dangling here.
-        assert_eq!(pending_admin(&env), None);
+            accept(env, admin, successor).unwrap();
+            // The shared layer clears its pending key; the contract installs the
+            // active admin, so nothing is left dangling here.
+            assert_eq!(pending_admin(env), None);
+        });
     }
 
     #[test]
     fn unaccepted_transfer_leaves_pending_set() {
-        let (env, admin) = funded_env();
-        let successor = Address::generate(&env);
-
-        propose(&env, &admin, &successor).unwrap();
-        // No accept yet: the successor is still only pending.
-        assert_eq!(pending_admin(&env), Some(successor));
+        admin_host(|env, admin, successor| {
+            propose(env, admin, successor).unwrap();
+            // No accept yet: the successor is still only pending.
+            assert_eq!(pending_admin(env), Some(successor.clone()));
+        });
     }
 
     #[test]
     fn cancel_leaves_no_pending_and_original_admin_intact() {
-        let (env, admin) = funded_env();
-        let successor = Address::generate(&env);
+        admin_host(|env, admin, successor| {
+            propose(env, admin, successor).unwrap();
+            cancel(env, admin).unwrap();
+            assert_eq!(pending_admin(env), None);
 
-        propose(&env, &admin, &successor).unwrap();
-        cancel(&env, &admin).unwrap();
-        assert_eq!(pending_admin(&env), None);
-
-        // Cancelling twice reports there is nothing in flight.
-        assert_eq!(cancel(&env, &admin), Err(AdminError::NoPendingTransfer));
+            // Cancelling twice reports there is nothing in flight.
+            assert_eq!(cancel(env, admin), Err(AdminError::NoPendingTransfer));
+        });
     }
 
     #[test]
     fn transfer_to_self_is_rejected() {
-        let (env, admin) = funded_env();
-        assert_eq!(
-            propose(&env, &admin, &admin),
-            Err(AdminError::InvalidTarget)
-        );
-        assert_eq!(pending_admin(&env), None);
+        admin_host(|env, admin, _| {
+            assert_eq!(propose(env, admin, admin), Err(AdminError::InvalidTarget));
+            assert_eq!(pending_admin(env), None);
+        });
     }
 
     #[test]
     fn accept_before_any_transfer_is_rejected() {
-        let (env, admin) = funded_env();
-        let stranger = Address::generate(&env);
-        assert_eq!(
-            accept(&env, &admin, &stranger),
-            Err(AdminError::NoPendingTransfer)
-        );
+        admin_host(|env, admin, _| {
+            let stranger = Address::generate(env);
+            assert_eq!(
+                accept(env, admin, &stranger),
+                Err(AdminError::NoPendingTransfer)
+            );
+        });
     }
 
     #[test]
     fn accept_by_a_non_successor_is_rejected() {
-        let (env, admin) = funded_env();
-        let successor = Address::generate(&env);
-        let impostor = Address::generate(&env);
+        admin_host(|env, admin, successor| {
+            let impostor = Address::generate(env);
 
-        propose(&env, &admin, &successor).unwrap();
-        assert_eq!(
-            accept(&env, &admin, &impostor),
-            Err(AdminError::Unauthorized)
-        );
-        // The impostor did not consume the proposal.
-        assert_eq!(pending_admin(&env), Some(successor));
+            propose(env, admin, successor).unwrap();
+            assert_eq!(accept(env, admin, &impostor), Err(AdminError::Unauthorized));
+            // The impostor did not consume the proposal.
+            assert_eq!(pending_admin(env), Some(successor.clone()));
+        });
     }
 
     #[test]
     fn double_accept_is_rejected() {
-        let (env, admin) = funded_env();
-        let successor = Address::generate(&env);
-
-        propose(&env, &admin, &successor).unwrap();
-        accept(&env, &admin, &successor).unwrap();
-        assert_eq!(
-            accept(&env, &admin, &successor),
-            Err(AdminError::NoPendingTransfer)
-        );
+        admin_host(|env, admin, successor| {
+            propose(env, admin, successor).unwrap();
+            accept(env, admin, successor).unwrap();
+            assert_eq!(
+                accept(env, admin, successor),
+                Err(AdminError::NoPendingTransfer)
+            );
+        });
     }
 
     #[test]

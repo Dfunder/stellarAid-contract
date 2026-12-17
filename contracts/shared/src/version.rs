@@ -146,45 +146,6 @@ pub fn query_metadata(env: &Env, pkg_name: &str, pkg_version: &str) -> VersionMe
     }
 }
 
-/// Install `get_version`, `get_version_metadata`, and `is_version_compatible`
-/// on a `#[contractimpl]` block. Uses the calling crate's Cargo package
-/// name and version so metadata stays aligned with `Cargo.toml`.
-#[macro_export]
-macro_rules! impl_semver_queries {
-    () => {
-        /// Return the contract semantic version (MAJOR.MINOR.PATCH).
-        ///
-        /// Reads instance storage when seeded at initialize/upgrade; otherwise
-        /// falls back to this WASM's crate version from `Cargo.toml`.
-        pub fn get_version(env: soroban_sdk::Env) -> $crate::upgrade::ContractVersion {
-            $crate::version::query(&env, env!("CARGO_PKG_VERSION"))
-        }
-
-        /// Return crate name, semver, min-compatible client version, and
-        /// storage schema number.
-        pub fn get_version_metadata(env: soroban_sdk::Env) -> $crate::version::VersionMetadata {
-            $crate::version::query_metadata(&env, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
-        }
-
-        /// Return `true` if this contract can serve a client that requires
-        /// `(major, minor, patch)` per `docs/VERSIONING.md`.
-        pub fn is_version_compatible(
-            env: soroban_sdk::Env,
-            major: u32,
-            minor: u32,
-            patch: u32,
-        ) -> bool {
-            $crate::version::query(&env, env!("CARGO_PKG_VERSION")).is_compatible_with(
-                &$crate::upgrade::ContractVersion {
-                    major,
-                    minor,
-                    patch,
-                },
-            )
-        }
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

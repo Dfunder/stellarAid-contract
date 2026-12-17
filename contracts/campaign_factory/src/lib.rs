@@ -31,7 +31,7 @@ pub enum CampaignFactoryError {
 }
 
 #[contractclient(name = "CampaignContractClient")]
-trait CampaignContractTrait {
+pub trait CampaignContractTrait {
     fn get_admin(env: Env) -> Address;
 }
 

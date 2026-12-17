@@ -30,6 +30,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::test_env::with_host;
     use soroban_sdk::{
         symbol_short, testutils::Address as _, testutils::Events as _, Env, Symbol, TryFromVal,
     };
@@ -39,37 +40,38 @@ mod tests {
     /// fail here rather than in production.
     #[test]
     fn published_event_topics_match_schema() {
-        let env = Env::default();
-        let donor = Address::generate(&env);
-        let caller = Address::generate(&env);
+        with_host(|env, _| {
+            let donor = Address::generate(env);
+            let caller = Address::generate(env);
 
-        env.events().publish(
-            (symbol_short!("don_ref"),),
-            DonationRefundedEvent {
-                campaign_id: 1,
-                donor: donor.clone(),
-                amount: 100,
-                caller,
-            },
-        );
-        env.events().publish(
-            (symbol_short!("ano_don"),),
-            AnonymousDonationEvent {
-                campaign_id: 1,
-                amount: 100,
-            },
-        );
+            env.events().publish(
+                (symbol_short!("don_ref"),),
+                DonationRefundedEvent {
+                    campaign_id: 1,
+                    donor: donor.clone(),
+                    amount: 100,
+                    caller,
+                },
+            );
+            env.events().publish(
+                (symbol_short!("ano_don"),),
+                AnonymousDonationEvent {
+                    campaign_id: 1,
+                    amount: 100,
+                },
+            );
 
-        let events = env.events().all();
-        assert_eq!(events.len(), 2);
+            let events = env.events().all();
+            assert_eq!(events.len(), 2);
 
-        let refund_topics = events.get(0).unwrap().1;
-        let anonymous_topics = events.get(1).unwrap().1;
-        let refund: Symbol = Symbol::try_from_val(&env, &refund_topics.get(0).unwrap()).unwrap();
-        let anonymous: Symbol =
-            Symbol::try_from_val(&env, &anonymous_topics.get(0).unwrap()).unwrap();
+            let refund_topics = events.get(0).unwrap().1;
+            let anonymous_topics = events.get(1).unwrap().1;
+            let refund: Symbol = Symbol::try_from_val(env, &refund_topics.get(0).unwrap()).unwrap();
+            let anonymous: Symbol =
+                Symbol::try_from_val(env, &anonymous_topics.get(0).unwrap()).unwrap();
 
-        assert_eq!(refund, symbol_short!("don_ref"));
-        assert_eq!(anonymous, symbol_short!("ano_don"));
+            assert_eq!(refund, symbol_short!("don_ref"));
+            assert_eq!(anonymous, symbol_short!("ano_don"));
+        });
     }
 }

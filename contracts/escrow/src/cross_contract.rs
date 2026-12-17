@@ -38,11 +38,7 @@ pub const GET_ESCROW_AMOUNT_SYMBOL: &str = "get_escrow_amount";
 ///
 /// Dispute resolution must call this rather than reading the token balance of
 /// the whole escrow contract: one contract holds many commissions.
-pub fn get_escrow_amount(
-    env: &Env,
-    escrow_contract: &Address,
-    commission_id: &Bytes,
-) -> i128 {
+pub fn get_escrow_amount(env: &Env, escrow_contract: &Address, commission_id: &Bytes) -> i128 {
     env.invoke_contract(
         escrow_contract,
         &Symbol::new(env, GET_ESCROW_AMOUNT_SYMBOL),

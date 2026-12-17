@@ -7,6 +7,10 @@ members = [
     "multi_wallet_session",
     "wallet_sign_timeout",
     "contracts/campaign_factory",
+    "contracts/creator_grants",
+    "contracts/dao",
+    "contracts/competitions",
+    "contracts/messaging",
 ]
 resolver = "2"
 

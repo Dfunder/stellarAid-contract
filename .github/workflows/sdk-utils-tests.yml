@@ -1,0 +1,50 @@
+# sdk-utils-tests.yml — run the sdk utilities tests and typecheck on PRs.
+#
+# Keep in sync with sdk/package.json scripts.
+name: SDK Utils Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdk/**"
+      - ".github/workflows/sdk-utils-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "sdk/**"
+      - ".github/workflows/sdk-utils-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sdk-utils-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sdk-utils:
+    name: sdk utils tests and typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sdk/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test

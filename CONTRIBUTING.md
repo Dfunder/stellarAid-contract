@@ -25,6 +25,37 @@ sync: when you change a Cargo command or flag, change both in the same PR.
 reason — Soroban's test host shares one ledger and parallel runs produce
 order-dependent failures.
 
+## Fast contract tests
+
+To run only the unit tests of the workspace contract crates (no doc-tests or
+integration targets), use:
+
+```bash
+make test-contracts                 # cargo test --workspace --lib --no-fail-fast
+make test-contracts ARGS=escrow     # same, filtered to tests matching "escrow"
+```
+
+Run `make test` (or `make check`) before pushing: it is the full run CI uses.
+
+## Local security and tooling prerequisites
+
+`make check` needs only the Rust toolchain pinned in `rust-toolchain.toml`
+(with `rustfmt` and `clippy`). CI additionally runs the checks below
+(`.github/workflows/security.yml`, `.pre-commit-config.yaml`). They are optional
+locally, but running them before you push avoids CI failures.
+
+| Tool | Install | Run locally (same as CI) |
+|------|---------|--------------------------|
+| cargo-audit | `cargo install cargo-audit --locked` | `cargo audit` |
+| cargo-deny | `cargo install cargo-deny --locked` | `cargo deny check advisories bans licenses sources` |
+| security lint | none (uses `git ls-files`) | `./scripts/security_lint.sh` (`--report` prints findings without failing, `--list` shows the rules) |
+| shellcheck | `brew install shellcheck` or `apt install shellcheck` | `shellcheck --severity=warning scripts/*.sh` |
+| pre-commit | `pipx install pre-commit` (or `pip install pre-commit`) | `pre-commit install`, then `pre-commit run --all-files` |
+
+`pre-commit` runs file-hygiene hooks, shellcheck on `scripts/*.sh`, `rustfmt`
+and `clippy` on staged Rust files, and the `sdk/bindings` ESLint check. Config
+for `cargo-deny` is in `deny.toml`.
+
 ## Running shared crate tests
 
 The `contracts/shared` crate (`shared` package) holds reusable safety and

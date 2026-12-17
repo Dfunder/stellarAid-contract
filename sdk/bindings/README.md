@@ -145,3 +145,15 @@ over `getTransactionStatus` matching the worker's lifecycle handling.
 ```bash
 npm run check   # typecheck + lint + test + build
 ```
+## Typecheck
+
+The package has an explicit typecheck script that uses `tsc --noEmit` with
+`sdk/bindings/tsconfig.json`:
+
+```bash
+cd sdk/bindings
+npm run typecheck
+```
+
+This checks types without writing to `dist/`. Use `npm run build` when you need
+the emitted files.

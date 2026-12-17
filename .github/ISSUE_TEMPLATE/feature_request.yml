@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest a new feature or improvement for a contract or SDK package.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: contract
+    attributes:
+      label: Contract or package
+      description: Contract name or SDK package this request is for.
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - testnet
+        - mainnet
+        - local
+        - not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem should this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: How the feature should work.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: What must be true for this issue to be resolved.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Links, examples, or transaction info.

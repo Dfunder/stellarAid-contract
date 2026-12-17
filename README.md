@@ -160,6 +160,14 @@ Each repository includes:
 /tests
 ```
 
+### Root placeholder binary
+
+This repository is primarily a Soroban contract workspace. The root
+`Cargo.toml` is a virtual workspace manifest with no `[package]` section. The
+top-level `src/main.rs` is a leftover placeholder binary (it only prints
+`Hello, world!`). It is not a workspace member and is not built by
+`cargo build --workspace`. Use the contract crates under `contracts/` instead.
+
 ---
 
 ## How Lumora Works

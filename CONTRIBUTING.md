@@ -25,6 +25,18 @@ sync: when you change a Cargo command or flag, change both in the same PR.
 reason — Soroban's test host shares one ledger and parallel runs produce
 order-dependent failures.
 
+## Running shared crate tests
+
+The `contracts/shared` crate (`shared` package) holds reusable safety and
+validation helpers used by the contracts. Run its tests directly with:
+
+```bash
+cargo test -p shared
+```
+
+To run one test module or filter, use `cargo test -p shared <filter>`. To test
+all workspace crates, run `cargo test --workspace --no-fail-fast` or `make test`.
+
 ## SDK boundary review checklist
 
 Code under `sdk/` crosses a network or wallet boundary. Reviewers reject:

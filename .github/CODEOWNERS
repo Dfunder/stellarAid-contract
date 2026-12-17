@@ -1,0 +1,7 @@
+# Review routing for the StellarAid repository.
+# Replace the team handles with the actual maintainers when available.
+
+/contracts/          @Dfunder/maintainers
+/sdk/                @Dfunder/maintainers
+/docs/               @Dfunder/maintainers
+/.github/workflows/  @Dfunder/maintainers

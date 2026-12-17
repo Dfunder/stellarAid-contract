@@ -348,6 +348,10 @@ mod tests {
     fn setup() -> (Env, Address) {
         let env = Env::default();
         let id = env.register_contract(None, HealthHost);
+        // Keep the instance entry live across the ledger jumps these tests make.
+        env.as_contract(&id, || {
+            env.storage().instance().extend_ttl(10_000_000, 10_000_000);
+        });
         (env, id)
     }
 

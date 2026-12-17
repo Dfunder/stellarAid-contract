@@ -179,50 +179,55 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::test_env::with_host;
 
     #[test]
     fn lock_is_free_before_and_after_the_guarded_call() {
-        let env = Env::default();
-        assert!(!is_locked(&env));
-        let out = with_reentrancy_guard(&env, || {
-            assert!(is_locked(&env));
-            7_u32
+        with_host(|env, _| {
+            assert!(!is_locked(env));
+            let out = with_reentrancy_guard(env, || {
+                assert!(is_locked(env));
+                7_u32
+            });
+            assert_eq!(out, 7);
+            assert!(!is_locked(env));
         });
-        assert_eq!(out, 7);
-        assert!(!is_locked(&env));
     }
 
     #[test]
     fn nested_guard_is_rejected() {
-        let env = Env::default();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            with_reentrancy_guard(&env, || {
-                // Simulates a re-entrant call arriving mid-mutation.
-                acquire(&env);
-            });
-        }));
-        assert!(res.is_err());
+        with_host(|env, _| {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                with_reentrancy_guard(env, || {
+                    // Simulates a re-entrant call arriving mid-mutation.
+                    acquire(env);
+                });
+            }));
+            assert!(res.is_err());
+        });
     }
 
     #[test]
     fn error_path_still_releases_the_lock() {
-        let env = Env::default();
-        let out: Result<u32, u32> = with_reentrancy_guard(&env, || Err(1));
-        assert_eq!(out, Err(1));
-        assert!(!is_locked(&env));
+        with_host(|env, _| {
+            let out: Result<u32, u32> = with_reentrancy_guard(env, || Err(1));
+            assert_eq!(out, Err(1));
+            assert!(!is_locked(env));
+        });
     }
 
     #[test]
     fn try_guard_reports_reentry_and_clears_the_lock() {
-        let env = Env::default();
-        let outer: Result<(), ReentrancyError> = try_with_reentrancy_guard(&env, || {
-            let nested: Result<(), ReentrancyError> = try_with_reentrancy_guard(&env, || Ok(()));
-            assert_eq!(nested, Err(ReentrancyError::Reentrant));
-            assert!(is_locked(&env));
-            Ok(())
+        with_host(|env, _| {
+            let outer: Result<(), ReentrancyError> = try_with_reentrancy_guard(env, || {
+                let nested: Result<(), ReentrancyError> = try_with_reentrancy_guard(env, || Ok(()));
+                assert_eq!(nested, Err(ReentrancyError::Reentrant));
+                assert!(is_locked(env));
+                Ok(())
+            });
+            assert_eq!(outer, Ok(()));
+            assert!(!is_locked(env));
         });
-        assert_eq!(outer, Ok(()));
-        assert!(!is_locked(&env));
     }
 
     #[test]

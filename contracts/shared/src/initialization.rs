@@ -35,6 +35,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_env::with_host;
 
     #[derive(Debug, PartialEq)]
     enum TestError {
@@ -43,18 +44,20 @@ mod tests {
 
     #[test]
     fn ok_when_the_key_is_present() {
-        let env = Env::default();
-        env.storage().instance().set(&7u32, &true);
-        let result: Result<(), TestError> =
-            require_initialized(&env, &7u32, TestError::NotInitialized);
-        assert_eq!(result, Ok(()));
+        with_host(|env, _| {
+            env.storage().instance().set(&7u32, &true);
+            let result: Result<(), TestError> =
+                require_initialized(env, &7u32, TestError::NotInitialized);
+            assert_eq!(result, Ok(()));
+        });
     }
 
     #[test]
     fn err_when_the_key_is_absent() {
-        let env = Env::default();
-        let result: Result<(), TestError> =
-            require_initialized(&env, &7u32, TestError::NotInitialized);
-        assert_eq!(result, Err(TestError::NotInitialized));
+        with_host(|env, _| {
+            let result: Result<(), TestError> =
+                require_initialized(env, &7u32, TestError::NotInitialized);
+            assert_eq!(result, Err(TestError::NotInitialized));
+        });
     }
 }

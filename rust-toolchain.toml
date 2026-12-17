@@ -1,0 +1,13 @@
+# Pinned toolchain for the StellarAid Soroban workspace.
+#
+# CI installs and caches against this file (see .github/workflows/ci.yml and
+# security.yml), and `rustup` honours it locally, so every environment builds
+# the contracts with the same compiler and the wasm target already present.
+#
+# Keep in sync with docs/DEVELOPER_ENVIRONMENT.md.
+
+[toolchain]
+channel = "stable"
+profile = "minimal"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]

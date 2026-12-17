@@ -313,97 +313,109 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use crate::test_env::with_host;
     use soroban_sdk::testutils::{Address as _, Ledger as _};
 
-    fn setup() -> (Env, Address) {
-        let env = Env::default();
-        env.mock_all_auths();
-        let admin = Address::generate(&env);
-        env.ledger().with_mut(|l| l.sequence_number = 10);
-        (env, admin)
+    fn host<F>(f: F)
+    where
+        F: FnOnce(&Env, &Address),
+    {
+        with_host(|env, id| {
+            env.mock_all_auths();
+            let admin = Address::generate(env);
+            env.ledger().with_mut(|l| l.sequence_number = 10);
+            f(env, &admin);
+            let _ = id;
+        });
     }
 
     #[test]
     fn pause_sets_flag_and_guard_rejects() {
-        let (env, admin) = setup();
-        assert!(!is_paused(&env));
-        pause(&env, &admin);
-        assert!(is_paused(&env));
-        assert_eq!(
-            require_not_paused_typed(&env),
-            Err(PauseError::ContractPaused)
-        );
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            require_not_paused(&env);
-        }));
-        assert!(res.is_err());
+        host(|env, admin| {
+            assert!(!is_paused(env));
+            pause(env, admin);
+            assert!(is_paused(env));
+            assert_eq!(
+                require_not_paused_typed(env),
+                Err(PauseError::ContractPaused)
+            );
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                require_not_paused(env);
+            }));
+            assert!(res.is_err());
+        });
     }
 
     #[test]
     fn unpause_is_refused_before_maturity_and_allowed_on_it() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
-        let eta = schedule_recovery(&env, &admin, 5).unwrap();
-        assert_eq!(eta, 15);
-        assert_eq!(recovery_eta(&env), Some(15));
+        host(|env, admin| {
+            pause(env, admin);
+            let eta = schedule_recovery(env, admin, 5).unwrap();
+            assert_eq!(eta, 15);
+            assert_eq!(recovery_eta(env), Some(15));
 
-        env.ledger().with_mut(|l| l.sequence_number = 14);
-        assert_eq!(try_unpause(&env, &admin), Err(PauseError::RecoveryPending));
-        assert!(is_paused(&env));
+            env.ledger().with_mut(|l| l.sequence_number = 14);
+            assert_eq!(try_unpause(env, admin), Err(PauseError::RecoveryPending));
+            assert!(is_paused(env));
 
-        env.ledger().with_mut(|l| l.sequence_number = 15);
-        assert_eq!(try_unpause(&env, &admin), Ok(()));
-        assert!(!is_paused(&env));
-        assert_eq!(recovery_eta(&env), None);
+            env.ledger().with_mut(|l| l.sequence_number = 15);
+            assert_eq!(try_unpause(env, admin), Ok(()));
+            assert!(!is_paused(env));
+            assert_eq!(recovery_eta(env), None);
+        });
     }
 
     #[test]
     fn repausing_clears_a_pending_recovery() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
-        schedule_recovery(&env, &admin, 5).unwrap();
-        assert_eq!(recovery_eta(&env), Some(15));
+        host(|env, admin| {
+            pause(env, admin);
+            schedule_recovery(env, admin, 5).unwrap();
+            assert_eq!(recovery_eta(env), Some(15));
 
-        pause(&env, &admin);
-        assert_eq!(recovery_eta(&env), None);
-        assert!(is_paused(&env));
+            pause(env, admin);
+            assert_eq!(recovery_eta(env), None);
+            assert!(is_paused(env));
+        });
     }
 
     #[test]
     fn cancel_recovery_disarms_without_unpausing() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
-        schedule_recovery(&env, &admin, 5).unwrap();
-        assert_eq!(cancel_recovery(&env, &admin), Ok(()));
-        assert!(is_paused(&env));
-        assert_eq!(recovery_eta(&env), None);
-        assert_eq!(
-            cancel_recovery(&env, &admin),
-            Err(PauseError::RecoveryNotScheduled)
-        );
+        host(|env, admin| {
+            pause(env, admin);
+            schedule_recovery(env, admin, 5).unwrap();
+            assert_eq!(cancel_recovery(env, admin), Ok(()));
+            assert!(is_paused(env));
+            assert_eq!(recovery_eta(env), None);
+            assert_eq!(
+                cancel_recovery(env, admin),
+                Err(PauseError::RecoveryNotScheduled)
+            );
+        });
     }
 
     #[test]
     fn unpause_without_a_scheduled_recovery_is_immediate() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
-        unpause(&env, &admin);
-        assert!(!is_paused(&env));
-        assert_eq!(recovery_eta(&env), None);
+        host(|env, admin| {
+            pause(env, admin);
+            unpause(env, admin);
+            assert!(!is_paused(env));
+            assert_eq!(recovery_eta(env), None);
+        });
     }
 
     #[test]
     fn invalid_recovery_delays_are_rejected() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
-        assert_eq!(
-            schedule_recovery(&env, &admin, 0),
-            Err(PauseError::InvalidRecoveryDelay)
-        );
-        assert_eq!(
-            schedule_recovery(&env, &admin, MAX_RECOVERY_DELAY_LEDGERS + 1),
-            Err(PauseError::InvalidRecoveryDelay)
-        );
-        assert_eq!(recovery_eta(&env), None);
+        host(|env, admin| {
+            pause(env, admin);
+            assert_eq!(
+                schedule_recovery(env, admin, 0),
+                Err(PauseError::InvalidRecoveryDelay)
+            );
+            assert_eq!(
+                schedule_recovery(env, admin, MAX_RECOVERY_DELAY_LEDGERS + 1),
+                Err(PauseError::InvalidRecoveryDelay)
+            );
+            assert_eq!(recovery_eta(env), None);
+        });
     }
 }

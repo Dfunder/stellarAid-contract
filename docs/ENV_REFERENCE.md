@@ -16,6 +16,8 @@ Never commit a real `.env` or a secret value.
 | `NETWORK` | No | `scripts/preflight.sh` | `testnet` | `testnet` | Preflight target network; must exist in `SOROBAN_CONFIG`. |
 | `NO_COLOR` | No | `scripts/deploy/lib.sh` | unset | `1` | Any non-empty value disables colored output. |
 | `ADMIN_SECRET` | Deprecated | legacy root `scripts/deploy.sh` | none | do not use | Alias of `STELLAR_DEPLOYER_SECRET`. It was historically passed as `--source "$ADMIN_SECRET"`, exposing the secret in argv. Use the identity flow above. |
+| `SOROBAN_RPC_URL` | Deprecated | legacy docs/tooling | none | do not use | Historical alias for the RPC endpoint resolved from `SOROBAN_CONFIG`. Configure the network entry instead of exporting a URL. |
+| `STELLAR_PLATFORM_SECRET` | Deprecated | legacy docs/tooling | none | do not use | Historical alias of `STELLAR_DEPLOYER_SECRET`. Use the identity flow and inject the secret from a secret manager. |
 | `SOROBAN_NETWORK_PASSPHRASE` | Deprecated | legacy docs/tooling | none | do not use | Alias of the passphrase stored in `.soroban/config.toml`. Do not export a passphrase. |
 | `NETWORK_PASSPHRASE` | Deprecated | legacy docs/tooling | none | do not use | Alias of the same configured passphrase. |
 | `STELLAR_NETWORK_PASSPHRASE` | Deprecated | legacy docs/tooling | none | do not use | Alias of the same configured passphrase. |

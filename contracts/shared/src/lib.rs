@@ -21,6 +21,8 @@ pub mod pagination;
 pub mod pause;
 pub mod rollout;
 pub mod storage;
+#[cfg(test)]
+mod test_env;
 pub mod types;
 pub mod upgrade;
 pub mod validation;
@@ -30,9 +32,7 @@ pub use admin::{
     AdminError, AdminKey, AdminRotatedEvent, AdminTransferCancelledEvent,
     AdminTransferProposedEvent,
 };
-pub use circuit_breaker::{
-    CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerState,
-};
+pub use circuit_breaker::{CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerState};
 pub use health::{
     AlertConfig, HealthMetrics, HealthReport, HealthSnapshot, HealthStatus, SlaTargets,
 };

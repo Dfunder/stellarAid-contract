@@ -25,7 +25,7 @@ impl TestCampaign {
     }
 }
 
-fn initialized_factory(env: &Env) -> (CampaignFactoryClient, Address, Address) {
+fn initialized_factory(env: &Env) -> (CampaignFactoryClient<'_>, Address, Address) {
     env.mock_all_auths();
     let factory_id = env.register_contract(None, CampaignFactory);
     let client = CampaignFactoryClient::new(env, &factory_id);
@@ -123,11 +123,11 @@ fn get_all_campaigns_page_walks_the_registry_in_pages() {
     assert!(!info.has_more);
     assert_eq!(info.next_start, None);
 
-    let mut seen = 0;
+    let mut seen = 0u32;
     let mut start = 0u32;
     loop {
         let (page, info) = client.get_all_campaigns_page(&start, &3);
-        seen += page.len() as u32;
+        seen += page.len();
         match info.next_start {
             Some(next) => {
                 assert_eq!(next, start + 3);

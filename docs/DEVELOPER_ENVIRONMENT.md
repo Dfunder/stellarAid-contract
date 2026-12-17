@@ -87,7 +87,7 @@ cp .env.example .env
 `.env` is read by the worker (`worker/src/main.rs`). The template defaults
 point to testnet:
 ```env
-SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
+SOROBAN_CONFIG=./.soroban/config.toml
 HORIZON_URL=https://horizon-testnet.stellar.org
 SOROBAN_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
 
@@ -108,7 +108,7 @@ soroban keys generate dev-admin
 # Fund it from the testnet friendbot
 soroban keys fund dev-admin --network testnet
 
-# Show the secret key (for STELLAR_PLATFORM_SECRET; keep it out of git)
+# Show the secret key (for STELLAR_DEPLOYER_SECRET; keep it out of git)
 soroban keys show dev-admin
 ```
 
@@ -162,7 +162,8 @@ cargo fmt --all --check
 Deployments target testnet. Run the preflight gate first, then do a dry run
 before deploying for real:
 ```bash
-export STELLAR_PLATFORM_SECRET=...   # from `soroban keys show dev-admin`; never commit it
+export STELLAR_DEPLOYER_SECRET=...   # from `soroban keys show dev-admin`; never commit it
+export STELLAR_DEPLOYER_IDENTITY=dev-admin
 
 # Full preflight gate (fmt, clippy, tests, WASM build, env, network probe)
 make preflight
@@ -218,8 +219,8 @@ cargo build
 **Symptom**: `Failed to connect to Soroban RPC`
 **Solution**:
 ```bash
-# Check that SOROBAN_RPC_URL in .env points to a reachable endpoint
-grep SOROBAN_RPC_URL .env
+# Check that SOROBAN_CONFIG in .env points to a reachable network entry
+grep SOROBAN_CONFIG .env
 
 # Probe the environment and the target network
 make preflight-env

@@ -114,6 +114,24 @@ fn initialize_twice_fails() {
 }
 
 #[test]
+fn initialize_requires_the_admin_signature() {
+    // No `mock_all_auths`: a bootstrap attempt without the admin's signature
+    // must fail before any storage is written (issue #1123).
+    let env = Env::default();
+    let contract_id = env.register_contract(None, Verification);
+    let client = VerificationClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let result = client.try_initialize(
+        &admin,
+        &MIN_SCORE,
+        &MIN_WORK_COUNT,
+        &UPDATE_INTERVAL,
+        &HISTORY_LIMIT,
+    );
+    assert!(result.is_err());
+}
+
+#[test]
 fn submit_review_and_approve() {
     let f = setup();
     f.client.submit_portfolio(&f.artist, &uri(&f.env), &5);

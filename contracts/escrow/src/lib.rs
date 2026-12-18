@@ -115,9 +115,11 @@ impl EscrowContract {
     /// If `initialize` is never called, pause/unpause are unavailable.
     pub fn initialize(env: Env, admin: Address) -> Result<(), EscrowError> {
         admin.require_auth();
-        if env.storage().instance().has(&PauseKey::Admin) {
-            return Err(EscrowError::AlreadyExists);
-        }
+        shared::initialization::ensure_not_initialized(
+            &env,
+            &PauseKey::Admin,
+            EscrowError::AlreadyExists,
+        )?;
         env.storage().instance().set(&PauseKey::Admin, &admin);
         env.storage().instance().set(&PauseKey::Paused, &false);
         Ok(())

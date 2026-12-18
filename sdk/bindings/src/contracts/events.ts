@@ -21,14 +21,18 @@ export interface TransactionListenerOptions {
   onPoll?: (status: string, poll: number) => void;
 }
 
-interface RpcClient {
+export interface RpcClient {
   getTransactionStatus(hash: string): Promise<{ status: string }>;
+  /** Optional transaction lookup used to fetch raw emitted events on settlement. */
+  getTransaction?(hash: string): Promise<{ events?: unknown }>;
 }
 
 /**
  * Poll `getTransactionStatus` until the transaction reaches a terminal state.
- * Returns the settled status and the events the response carried, decoded
- * best-effort. Mirrors worker/src/main.rs's lifecycle loop.
+ * On `SUCCESS` or `FAILED`, fetches the transaction via `getTransaction(hash)`
+ * (when provided) and decodes its events best-effort with `decodeRawEvents`,
+ * falling back to `[]` if `getTransaction` or `events` is omitted by the RPC.
+ * Mirrors worker/src/main.rs's lifecycle loop.
  */
 export async function subscribeTransaction(
   rpc: RpcClient,
@@ -43,9 +47,14 @@ export async function subscribeTransaction(
     onPoll?.(status, poll);
     switch (status) {
       case "SUCCESS":
-        return { hash, finalStatus: "SUCCESS", events: [] };
-      case "FAILED":
-        return { hash, finalStatus: "FAILED", events: [] };
+      case "FAILED": {
+        const tx = rpc.getTransaction ? await rpc.getTransaction(hash) : undefined;
+        return {
+          hash,
+          finalStatus: status,
+          events: decodeRawEvents(tx?.events),
+        };
+      }
       default:
         break;
     }

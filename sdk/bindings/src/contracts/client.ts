@@ -102,9 +102,13 @@ async function fetchAccountSequence(horizonUrl: string, address: string): Promis
  */
 export function toScVal(value: unknown): ReturnType<typeof nativeToScVal> {
   if (value !== null && typeof value === "object" && "type" in value && value.type === "i128") {
-    return nativeToScVal((value as unknown as { value: bigint | string }).value, {
-      type: "i128",
-    });
+    const raw = (value as unknown as { value: unknown }).value;
+    // #1106: a JS number silently loses precision above 2^53, so i128 only
+    // accepts a bigint or a decimal string.
+    if (typeof raw !== "bigint" && typeof raw !== "string") {
+      throw new TypeError("toScVal: i128 value must be a bigint or a decimal string, not a number");
+    }
+    return nativeToScVal(raw, { type: "i128" });
   }
   return nativeToScVal(value);
 }

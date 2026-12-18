@@ -71,6 +71,18 @@ fn initialize_rejects_second_init() {
 }
 
 #[test]
+fn initialize_requires_the_admin_signature() {
+    // No `mock_all_auths`: a bootstrap attempt without the admin's signature
+    // must fail before any storage is written (issue #1123).
+    let env = Env::default();
+    let factory_id = env.register_contract(None, CampaignFactory);
+    let client = CampaignFactoryClient::new(&env, &factory_id);
+    let admin = Address::generate(&env);
+    let result = client.try_initialize(&admin);
+    assert!(result.is_err());
+}
+
+#[test]
 fn wasm_hash_roundtrip_and_deploy_requires_it() {
     let env = Env::default();
     let (client, _factory_id, admin) = initialized_factory(&env);

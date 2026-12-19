@@ -361,10 +361,13 @@ fn atomic_migration_fails_atomically_on_consistency_mismatch() {
     let escrow_contract = f.escrow_addr.clone();
     let before = token::Client::new(&f.env, &f.usdc).balance(&escrow_contract);
 
-    let marker = f
+    let err = f
         .escrow
-        .atomic_escrow_to_commission(&f.commission_id, &f.config, &f.commission);
-    assert_eq!(marker.state, AtomicCommitState::Failed);
+        .try_atomic_escrow_to_commission(&f.commission_id, &f.config, &f.commission)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, EscrowError::CrossContractConsistencyFailed);
 
     // Nothing moved, escrow record untouched.
     assert_eq!(
@@ -378,7 +381,17 @@ fn atomic_migration_fails_atomically_on_consistency_mismatch() {
     let record = f.escrow.get_escrow(&f.commission_id);
     assert_eq!(record.status, CommissionStatus::Locked);
 
-    // The failure is recorded permanently in the marker.
+    // Calling the internal migration helper directly persists the Failed marker
+    // and returns Err(EscrowError::CrossContractConsistencyFailed).
+    let direct_res = f.env.as_contract(&f.escrow_addr, || {
+        crate::cross_contract::atomic_escrow_to_commission(
+            &f.env,
+            &f.commission_id,
+            &f.config,
+            &f.commission,
+        )
+    });
+    assert_eq!(direct_res, Err(EscrowError::CrossContractConsistencyFailed));
     let marker = f.escrow.get_atomic_commit(&f.commission_id);
     assert_eq!(marker.state, AtomicCommitState::Failed);
 }

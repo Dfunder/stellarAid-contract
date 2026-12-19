@@ -146,16 +146,29 @@ where
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputGuardError {
-    /// A positive amount was required but zero was supplied.
+    /// A non-zero amount was required but zero was supplied.
     ZeroAmount = 20,
+    /// A strictly positive amount was required but zero or a negative value was supplied.
+    NonPositiveAmount = 21,
 }
 
-/// Pure half of an input guard: no host access, so it can be unit-tested and
-/// reused from off-chain tooling.
+/// Pure half of a non-zero input guard: no host access, so it can be
+/// unit-tested and reused from off-chain tooling.
 #[inline]
 pub fn check_nonzero(amount: i128) -> Result<(), InputGuardError> {
     if amount == 0 {
         Err(InputGuardError::ZeroAmount)
+    } else {
+        Ok(())
+    }
+}
+
+/// Pure half of a strictly positive input guard (`amount > 0`): rejects zero
+/// and negative amounts.
+#[inline]
+pub fn check_positive(amount: i128) -> Result<(), InputGuardError> {
+    if amount <= 0 {
+        Err(InputGuardError::NonPositiveAmount)
     } else {
         Ok(())
     }
@@ -236,6 +249,19 @@ mod tests {
     fn shared_input_guard_rejects_zero() {
         assert_eq!(check_nonzero(0), Err(InputGuardError::ZeroAmount));
         assert_eq!(check_nonzero(1), Ok(()));
+        assert_eq!(check_nonzero(-1), Ok(()));
+    }
+
+    #[test]
+    fn check_positive_rejects_zero_and_negative() {
+        assert_eq!(check_positive(0), Err(InputGuardError::NonPositiveAmount));
+        assert_eq!(check_positive(-1), Err(InputGuardError::NonPositiveAmount));
+        assert_eq!(
+            check_positive(i128::MIN),
+            Err(InputGuardError::NonPositiveAmount)
+        );
+        assert_eq!(check_positive(1), Ok(()));
+        assert_eq!(check_positive(i128::MAX), Ok(()));
     }
 
     // Health threshold coverage (issue #930). The SLA/anomaly thresholds are

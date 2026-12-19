@@ -199,10 +199,8 @@ pub fn require_not_paused(env: &Env) {
 
 // -- Pause / recovery ---------------------------------------------------------
 
-/// Pause the contract. Any pending recovery is cleared: a fresh stop invalidates
-/// whatever the admin had scheduled before (#711).
-pub fn pause(env: &Env, admin: &Address) {
-    admin.require_auth();
+/// Pause the contract without requiring caller auth (for internal/auto-halt paths).
+pub(crate) fn pause_internal(env: &Env, admin: &Address) {
     env.storage().instance().set(&PauseDataKey::Paused, &true);
     env.storage()
         .instance()
@@ -213,6 +211,13 @@ pub fn pause(env: &Env, admin: &Address) {
             admin: admin.clone(),
         },
     );
+}
+
+/// Pause the contract. Any pending recovery is cleared: a fresh stop invalidates
+/// whatever the admin had scheduled before (#711).
+pub fn pause(env: &Env, admin: &Address) {
+    admin.require_auth();
+    pause_internal(env, admin);
 }
 
 /// Arm a time-locked recovery and return the ledger at which it matures.
@@ -264,10 +269,8 @@ pub fn cancel_recovery(env: &Env, admin: &Address) -> Result<(), PauseError> {
     Ok(())
 }
 
-/// Typed [`unpause`]: returns [`PauseError::RecoveryPending`] while the
-/// time-lock is still running instead of aborting (#711).
-pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
-    admin.require_auth();
+/// Internal unpause without `admin.require_auth()` for callers that already authenticated `admin`.
+pub(crate) fn try_unpause_internal(env: &Env, admin: &Address) -> Result<(), PauseError> {
     // `>=` so recovery becomes possible exactly on the maturing ledger, matching
     // the `created + voting_ledgers` convention used by the rest of the repo.
     if let Some(eta) = recovery_eta(env) {
@@ -293,6 +296,13 @@ pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
         },
     );
     Ok(())
+}
+
+/// Typed [`unpause`]: returns [`PauseError::RecoveryPending`] while the
+/// time-lock is still running instead of aborting (#711).
+pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
+    admin.require_auth();
+    try_unpause_internal(env, admin)
 }
 
 /// Resume the contract.

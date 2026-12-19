@@ -876,7 +876,7 @@ The crate's single `#[contracterror]` enum is `AgreementError` (`src/errors.rs:3
 
 `errors.rs` also provides `get_suggestion(error: AgreementError) -> Symbol` (marked `#[allow(dead_code)]`, so nothing calls it in-crate) mapping each variant to a short code — `DUP`, `NOT_FOUND`, `BAD_STS`, `AUTH`, `BAD_AMT`, `PAST_DDL`, `OVER_BUD`, `NOT_ALL`, `OVERFL`, `DUP_MBR`, `SHRE_LIM`, `BAD_INV`, `TEAM_LIM`, `TOO_LONG`, `FAR_DDL`, `MS_LOCK`, `NO_CANCL`, `CANCELLED`, `BAD_POL`, `AGY_DUP`, `NO_AGY`, `NO_ROSTER`, `REPPED`, `BAD_BPS`, `NO_BATCH`, `NO_REV`, `REV_MAX`, `REV_DONE`, `REV_SELF`, `NO_RL`.
 
-**Storage.** See [STORAGE.md](./STORAGE.md#commission-agreement).
+**Storage.** See [STORAGE.md](./STORAGE.md#commission_agreement).
 
 **Compile status.** Does not compile. `cargo build -p commission_agreement` fails with `error: this file contains an unclosed delimiter`, anchored at `src/lib.rs:1335:23` (the `mod integration_tests;` token), with the compiler pointing at the unclosed `{` of the `#[contractimpl] impl CommissionAgreementContract` block at `src/lib.rs:186` and identifying the `{` that opens `get_team_members`' body at `src/lib.rs:678` as the delimiter "that might not be properly closed"; the `}` at `src/lib.rs:1324` is the candidate it matches, and it is consumed as that function's missing brace. Net effect: everything from `src/lib.rs:685` to `src/lib.rs:1323` — 41 `pub fn` entry points covering cancellation, revisions, the agency layer, and all `shared` health/rollout wrappers — is parsed as statements inside `get_team_members`' body rather than as sibling contract functions, and the `#[contractimpl]` block is never closed. Additionally, three latent errors are masked behind the parse failure and would surface next: the duplicate `use types::{…}` at `src/lib.rs:37-38` and `src/lib.rs:54`; the reference to the undeclared `DataKey::RateLimiter` variant at `src/lib.rs:215`; and the reference to the non-existent `types::RateLimitKey::CommissionsPerArtist` at `src/lib.rs:222`. Separately, `src/milestone_flow.rs`, `src/multiple_escrows.rs`, `src/dispute_resolution.rs` and `src/test.rs` are all gated behind the non-default `legacy_tests` feature and are independently broken (they import `crate::test::{helpers, test_lifecycles}` and `crate::types::{Client, Commission, Milestone}`, none of which exist), so re-enabling that feature fails too. `src/integration_tests.rs` is never compiled because the `mod` statement that would pull it in sits outside the unclosed block. The tables above document what is *written* in the source; because of the parse error, no public function past `get_team_members` is actually reachable as a contract entry point, and the code from `src/lib.rs:685` onward is documentation of intent rather than of working behaviour. Not fixed, as instructed.
 
@@ -1295,7 +1295,7 @@ Eight contract-specific shapes (all `symbol_short!`) plus seven delegated from `
 - **Condition:** `checked_add`/`checked_mul` failure on `fund.balance` or `total_contributed` in `contribute`, on `total_contributed * quorum_bps` or `balance * max_allocation_bps` in the rule checks, and on `total_allocated` in `execute_allocation`
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#creator-fund).
+**Storage.** See [STORAGE.md](./STORAGE.md#creator_fund).
 
 **Compile status.** `compiles` — `cargo check -p creator_fund` and `cargo test -p creator_fund --no-run` both succeed with no warnings. The 17 unit tests in `src/test.rs` compile against the `rlib` target.
 
@@ -1538,7 +1538,7 @@ Topics are listed as `[contract address, …]`. The first five rows are publishe
 - **Condition:** Never constructed anywhere in `src/lib.rs` — declared and documented but dead; the arithmetic in `partial_resolve` uses unchecked `*` and `/` on `i128`.
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#dispute-arbiter).
+**Storage.** See [STORAGE.md](./STORAGE.md#dispute_arbiter).
 
 **Compile status.** `compiles` — `cargo build -p dispute_arbiter` finishes cleanly (no warnings emitted).
 
@@ -1631,7 +1631,7 @@ None. The crate declares no `#[contracterror]` enum and has no `src/errors.rs`; 
 - unknown — the crate has no `#[contracterror]` enum; all failures are string-literal `assert!`/`expect` aborts listed above.
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#ecosystem-funding).
+**Storage.** See [STORAGE.md](./STORAGE.md#ecosystem_funding).
 
 **Compile status.** `compiles` — `cargo check -p ecosystem_funding` and `cargo test -p ecosystem_funding --no-run` both succeed with no warnings. There are no tests to run: the crate has no `#[cfg(test)]` module and no `src/test.rs`, so the test target is empty.
 
@@ -1883,7 +1883,7 @@ All `env.events().publish(...)` shapes reachable from escrow, deduplicated acros
 
 ##### `CrossContractConsistencyFailed`
 - **Code:** `17`
-- **Condition:** Declared for the atomic flow (#656) but **never constructed** — a consistency mismatch in `atomic_escrow_to_commission` records a `Failed` marker and returns `Ok(marker)` instead of this error
+- **Condition:** Returned by `atomic_escrow_to_commission` when the commission agreement contract disagrees with the escrowed amount; persists an `AtomicCommitState::Failed` marker before returning `Err(EscrowError::CrossContractConsistencyFailed)` so callers and generated SDK clients receive a typed failure and no token transfer occurs.
 
 
 **Storage.** See [STORAGE.md](./STORAGE.md#escrow).
@@ -2396,7 +2396,7 @@ Six contract-specific shapes plus seven reached through the delegated `shared` h
 - **Condition:** `open_proposal` with `action.len() == 0`
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#multi-sig).
+**Storage.** See [STORAGE.md](./STORAGE.md#multi_sig).
 
 **Compile status.** `compiles` — `cargo check -p multi_sig --lib` succeeds. The `#[cfg(test)] mod test` in `src/test.rs` (29 tests, including the error-code stability pin) compiles against the `rlib` target.
 
@@ -2700,7 +2700,7 @@ Topics are listed as `[contract address, …]`, since the contract address is al
 - **Condition:** **Never constructed** in this crate — `is_promotion_active` returns a `bool` and the promo branches of `resolve_effective_fee_bps` / `compute_fees` have no error path.
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#platform-config).
+**Storage.** See [STORAGE.md](./STORAGE.md#platform_config).
 
 **Compile status.** `fails to compile`  > **Compile status:** verified with `cargo check -p platform_config`, which fails with exactly one diagnostic: `error: this file contains an unclosed delimiter` — pointing at `contracts/platform_config/src/lib.rs:492:12` (`mod tests;`), reporting `27 | impl PlatformConfigContract {` as the unclosed delimiter and `260 | ) -> Result<ResolutionCacheEntry, ConfigError> {` as the one "that might not be properly closed". The `pub fn resolution_cache` at lib.rs:256-261 ends on `.ok_or(ConfigError::AddressNotRegistered)` with no closing brace, so its body is never terminated. > > **Consequences.** (1) Parsing aborts at the crate root, so **no artifact is produced at all** — neither `cdylib` nor `rlib`, hence no `PlatformConfigContractClient` and no deployable WASM. Every entry point in the table above is unavailable in practice, including the ones that parse correctly. (2) Within the source text, everything from lib.rs:262 to the end of the impl block at line 488 is swallowed into `resolution_cache`'s unterminated body and is therefore never a member of the `#[contractimpl]` block: the entire #690 fee surface (`upsert_fee_tier`, `remove_fee_tier`, `get_fee_tiers`, `set_promotion`, `clear_promotion`, `set_referral_config`, `get_referral_config`, `record_volume`, `get_volume`, `resolve_effective_fee_bps`, `compute_fees`, `is_promotion_active`) and the entire health/rollout surface (`health_check`, `get_health_metrics`, `get_sla_targets`, `set_alert_config`, `get_alert_config`, `detect_anomaly`, `report_ok`, `report_error`, `set_feature_flag`, `is_feature_enabled`, `set_canary_deployment`, `route_to_canary`, `get_rollout_state`, `set_rollback_trigger`, `should_rollback`, `trigger_rollback`), together with their events. (3) Three sibling files have the same defect and are masked because the parser never reaches them: `storage.rs:159-162` (`pub fn remove_resolution_cache` is unterminated, so `get_fee_tiers`, `set_fee_tiers`, `upsert_fee_tier`, `remove_fee_tier`, `get_promotion`, `set_promotion`, `clear_promotion`, `get_referral_config`, `set_referral_config`, `get_volume`, and `record_volume` after it are all textually inside that function); `types.rs:44-46` (`pub struct ResolutionCacheEntry` is unterminated, so `FeeTier`, `Promotion`, `ReferralConfig`, and `FeeBreakdown` are inside it); and `tests.rs:275-283` (`fn registry_entry_returns_full_record` is unterminated). Each of the four files is short exactly one closing brace, so all four breakages must be fixed before the crate will build. (4) `fees.rs` and `errors.rs` are brace-balanced and would compile on their own. Independently of the parse error, `ConfigError` has a duplicate discriminant (`AddressNotRegistered = 6` and `InvalidTier = 6`), which the `#[contracterror]` expansion turns into an unreachable match arm, and lib.rs:16-19 imports `FeeTokenMetadata` and `PlatformConfig` twice from the same `types` module (legal, since both paths resolve to the same item, but redundant).
 
@@ -2795,7 +2795,7 @@ Four shapes, all with a single `symbol_short!`/`Symbol::new` topic.
 - **Condition:** `check_rate_limit` where `record.count > config.limit`; also returned if `checked_add` on `record.count` overflows
 
 
-**Storage.** See [STORAGE.md](./STORAGE.md#rate-limiter).
+**Storage.** See [STORAGE.md](./STORAGE.md#rate_limiter).
 
 **Compile status.** `compiles` — `cargo check -p rate_limiter --lib` succeeds, with 4 warnings: three dead-code items spliced in from the `include!`d `contracts/semver_types.rs` (`CURRENT_STORAGE_SCHEMA`, `min_compatible_for`, `is_compatible` — all unused because this crate skips `impl_semver_queries!()`), plus one unused-variable warning in `check_rate_limit`. The 20 unit tests in `src/test.rs` include an error-code stability pin.
 
@@ -3387,7 +3387,7 @@ The five revenue events each have exactly one publishing site, so there are no r
 
 The enum is a `#[contracterror]` with explicit discriminants and is the sole failure channel; the crate contains no `panic!`, `assert!`, or `expect` of its own. `errors.rs` also exposes a non-contract helper `get_suggestion(RevenueError) -> Symbol` (suggestions `DUP`, `NO_INIT`, `AUTH`, `NOT_FOUND`, `EXISTS`, `NO_SPLIT`, `TOO_MANY`, `BAD_BPS`, `DUP_PART`, `BAD_AMT`, `INACTIVE`, `OVERFL`), reachable as a Rust item but not a contract entry point.
 
-**Storage.** See [STORAGE.md](./STORAGE.md#revenue-sharing).
+**Storage.** See [STORAGE.md](./STORAGE.md#revenue_sharing).
 
 **Compile status.** `compiles`  > **Compile status:** verified by `cargo check -p revenue_sharing` (offline) — `Finished \`dev\` profile`, no errors and no warnings emitted for this crate. The `#[cfg(test)] mod test` module (contracts/revenue_sharing/src/test.rs, 300 lines) is brace- and paren-balanced and compiles under `cargo test`. Behavioural notes that do not affect compilation: the `admin` written by `initialize` is never used for authorization, so the `admin`-taking health/rollback setters are gated on whoever signs rather than on the configured admin; and the crate does not call `shared::pause` at all, contradicting `contracts/shared/src/pause.rs:10` which names `revenue_sharing` as one of the five `pause`/`unpause` consumers — so a `trigger_rollback` pause flag is set here but can neither be honoured nor cleared.
 

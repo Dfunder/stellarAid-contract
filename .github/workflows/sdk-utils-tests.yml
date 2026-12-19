@@ -41,7 +41,9 @@ jobs:
           cache-dependency-path: sdk/package-lock.json
 
       - name: Install
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npm --prefix bindings ci --no-audit --no-fund
 
       - name: Typecheck
         run: npm run typecheck

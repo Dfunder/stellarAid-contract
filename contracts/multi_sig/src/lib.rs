@@ -544,7 +544,9 @@ impl MultiSigContract {
 
     /// One-call operator view: anomaly flag, status, metrics, SLA targets,
     /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no rollback), so it is safe to simulate.
+    /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
+    /// Prefer this over calling detect_anomaly, get_health_metrics,
+    /// get_sla_targets, get_alert_config and get_rollout_state separately.
     pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
         shared::health::health_snapshot(&env)
     }
@@ -552,14 +554,6 @@ impl MultiSigContract {
     ///
     /// Has no rollout side effect: it never triggers a rollback. Call
     /// `evaluate_auto_rollback` to act on an anomaly.
-    /// One-call operator view: anomaly flag, status, metrics, SLA targets,
-    /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
-    /// Prefer this over calling detect_anomaly, get_health_metrics,
-    /// get_sla_targets, get_alert_config and get_rollout_state separately.
-    pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
-        shared::health::health_snapshot(&env)
-    }
     pub fn health_check(env: Env) -> shared::health::HealthReport {
         shared::health::health_check(&env)
     }

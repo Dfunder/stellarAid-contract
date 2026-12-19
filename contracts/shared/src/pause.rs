@@ -269,10 +269,8 @@ pub fn cancel_recovery(env: &Env, admin: &Address) -> Result<(), PauseError> {
     Ok(())
 }
 
-/// Typed [`unpause`]: returns [`PauseError::RecoveryPending`] while the
-/// time-lock is still running instead of aborting (#711).
-pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
-    admin.require_auth();
+/// Internal unpause without `admin.require_auth()` for callers that already authenticated `admin`.
+pub(crate) fn try_unpause_internal(env: &Env, admin: &Address) -> Result<(), PauseError> {
     // `>=` so recovery becomes possible exactly on the maturing ledger, matching
     // the `created + voting_ledgers` convention used by the rest of the repo.
     if let Some(eta) = recovery_eta(env) {
@@ -298,6 +296,13 @@ pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
         },
     );
     Ok(())
+}
+
+/// Typed [`unpause`]: returns [`PauseError::RecoveryPending`] while the
+/// time-lock is still running instead of aborting (#711).
+pub fn try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError> {
+    admin.require_auth();
+    try_unpause_internal(env, admin)
 }
 
 /// Resume the contract.

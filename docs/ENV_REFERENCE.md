@@ -15,6 +15,8 @@ Never commit a real `.env` or a secret value.
 | `DEPLOYMENT_MANIFEST` | No | `scripts/deploy/lib.sh` | `./scripts/deploy/contracts.toml` | same | Overrides the deployment manifest path for tests/alternate inventories. |
 | `NETWORK` | No | `scripts/preflight.sh` | `testnet` | `testnet` | Preflight target network; must exist in `SOROBAN_CONFIG`. |
 | `NO_COLOR` | No | `scripts/deploy/lib.sh` | unset | `1` | Any non-empty value disables colored output. |
+| `SOROBAN_RPC_URL` | No | SDK / worker / RPC tooling | none | `https://soroban-testnet.stellar.org` | Soroban JSON-RPC endpoint URL. |
+| `STELLAR_PLATFORM_SECRET` | No | Platform settlement / ops tooling | none | injected by a secret manager | Platform signing secret read from environment, never committed. |
 | `ADMIN_SECRET` | Deprecated | legacy root `scripts/deploy.sh` | none | do not use | Alias of `STELLAR_DEPLOYER_SECRET`. It was historically passed as `--source "$ADMIN_SECRET"`, exposing the secret in argv. Use the identity flow above. |
 | `SOROBAN_NETWORK_PASSPHRASE` | Deprecated | legacy docs/tooling | none | do not use | Alias of the passphrase stored in `.soroban/config.toml`. Do not export a passphrase. |
 | `NETWORK_PASSPHRASE` | Deprecated | legacy docs/tooling | none | do not use | Alias of the same configured passphrase. |

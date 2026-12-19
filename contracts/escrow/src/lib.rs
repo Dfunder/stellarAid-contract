@@ -121,7 +121,23 @@ impl EscrowContract {
         Ok(())
     }
 
-    shared::impl_semver_queries!();
+    pub fn get_version(env: Env) -> shared::upgrade::ContractVersion {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn get_version_metadata(env: Env) -> shared::version::VersionMetadata {
+        shared::version::query_metadata(&env, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn is_version_compatible(env: Env, major: u32, minor: u32, patch: u32) -> bool {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION")).is_compatible_with(
+            &shared::upgrade::ContractVersion {
+                major,
+                minor,
+                patch,
+            },
+        )
+    }
 
     /// Pause the escrow contract — blocks `create_escrow` and `refund_client`.
     /// Only callable by the escrow admin set during `initialize`.
@@ -1094,7 +1110,6 @@ impl EscrowContract {
     /// `open_dispute` from executing. The pause flag and time-locked recovery
     /// from [`shared::pause`] are reused.
     pub fn halt(env: Env, admin: Address) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()
@@ -1113,7 +1128,6 @@ impl EscrowContract {
     /// If a time-locked recovery was scheduled via `schedule_recovery`, the
     /// lock must have matured first.
     pub fn resume(env: Env, admin: Address) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()
@@ -1148,7 +1162,6 @@ impl EscrowContract {
         admin: Address,
         halt_error_bps: u32,
     ) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()

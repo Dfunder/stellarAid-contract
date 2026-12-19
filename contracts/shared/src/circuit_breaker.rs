@@ -296,7 +296,7 @@ pub fn halt(env: &Env, admin: &Address) -> Result<(), CircuitBreakerError> {
     if is_halted(env) {
         return Err(CircuitBreakerError::AlreadyHalted);
     }
-    pause::pause(env, admin);
+    pause::pause_internal(env, admin);
     set_last_halt_ledger(env, env.ledger().sequence());
     env.events().publish(
         (symbol_short!("cb_halt"),),
@@ -317,7 +317,7 @@ pub fn resume(env: &Env, admin: &Address) -> Result<(), CircuitBreakerError> {
     if !is_halted(env) {
         return Err(CircuitBreakerError::NotHalted);
     }
-    pause::try_unpause(env, admin).map_err(|e| match e {
+    pause::try_unpause_internal(env, admin).map_err(|e| match e {
         pause::PauseError::RecoveryPending => CircuitBreakerError::RecoveryPending,
         _ => CircuitBreakerError::NotHalted,
     })?;

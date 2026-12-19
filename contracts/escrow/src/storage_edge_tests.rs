@@ -7,6 +7,7 @@ extern crate std;
 
 use soroban_sdk::{testutils::Address as _, Address, Bytes, Env};
 
+use crate::cross_contract::{AtomicCommitMarker, AtomicCommitState};
 use crate::errors::EscrowError;
 use crate::storage::{self, CommissionStatus, EscrowRecord, DEFAULT_DISPUTE_TTL_LEDGERS};
 use crate::EscrowContract;
@@ -48,13 +49,14 @@ fn escrow_exists_false_for_missing_key() {
     });
 }
 
-/// `get_escrow` on an empty key is an error contract — callers must check
-/// existence first; here we document that the has-check is the empty guard.
+/// Missing escrow records return a typed error rather than panicking.
 #[test]
-#[should_panic(expected = "called `Option::unwrap()` on a `None` value")]
-fn get_escrow_panics_on_empty_storage() {
+fn get_escrow_returns_not_found_for_missing_record() {
     with_storage(|env| {
-        let _ = storage::get_escrow(env, &bytes(env, "missing"));
+        assert!(matches!(
+            storage::get_escrow(env, &bytes(env, "missing")),
+            Err(EscrowError::NotFound)
+        ));
     });
 }
 
@@ -69,7 +71,7 @@ fn empty_commission_id_roundtrip() {
         storage::save_escrow(env, &record);
         assert!(storage::escrow_exists(env, &id));
 
-        let loaded = storage::get_escrow(env, &id);
+        let loaded = storage::get_escrow(env, &id).unwrap();
         assert_eq!(loaded.amount, 100);
         assert_eq!(loaded.status, CommissionStatus::Locked);
     });
@@ -85,7 +87,7 @@ fn max_i128_amount_roundtrip() {
         let record = make_record(env, &id, i128::MAX);
         storage::save_escrow(env, &record);
 
-        assert_eq!(storage::get_escrow(env, &id).amount, i128::MAX);
+        assert_eq!(storage::get_escrow(env, &id).unwrap().amount, i128::MAX);
     });
 }
 
@@ -99,7 +101,7 @@ fn max_u32_fields_roundtrip() {
         record.fee_bps = u32::MAX;
         storage::save_escrow(env, &record);
 
-        let loaded = storage::get_escrow(env, &id);
+        let loaded = storage::get_escrow(env, &id).unwrap();
         assert_eq!(loaded.created_ledger, u32::MAX);
         assert_eq!(loaded.fee_bps, u32::MAX);
     });
@@ -113,7 +115,7 @@ fn long_commission_id_roundtrip() {
         let record = make_record(env, &id, 42);
         storage::save_escrow(env, &record);
         assert!(storage::escrow_exists(env, &id));
-        assert_eq!(storage::get_escrow(env, &id).amount, 42);
+        assert_eq!(storage::get_escrow(env, &id).unwrap().amount, 42);
     });
 }
 
@@ -127,7 +129,7 @@ fn negative_amount_roundtrip_documents_upstream_validation() {
         let id = bytes(env, "negative");
         let record = make_record(env, &id, -1);
         storage::save_escrow(env, &record);
-        assert_eq!(storage::get_escrow(env, &id).amount, -1);
+        assert_eq!(storage::get_escrow(env, &id).unwrap().amount, -1);
     });
 }
 
@@ -141,9 +143,36 @@ fn save_escrow_overwrites_existing_key() {
         updated.status = CommissionStatus::Released;
         storage::save_escrow(env, &updated);
 
-        let loaded = storage::get_escrow(env, &id);
+        let loaded = storage::get_escrow(env, &id).unwrap();
         assert_eq!(loaded.amount, 2);
         assert_eq!(loaded.status, CommissionStatus::Released);
+    });
+}
+
+#[test]
+fn atomic_marker_missing_and_saved_paths() {
+    with_storage(|env| {
+        let id = bytes(env, "atomic-marker");
+        assert!(!storage::atomic_marker_exists(env, &id));
+        assert!(matches!(
+            storage::get_atomic_marker(env, &id),
+            Err(EscrowError::NotFound)
+        ));
+
+        storage::extend_atomic_marker_ttl(env, &id);
+        let marker = AtomicCommitMarker {
+            commission_id: id.clone(),
+            state: AtomicCommitState::InProgress,
+            participants: 2,
+            confirmed: 0,
+            created_ledger: env.ledger().sequence(),
+            settled_ledger: None,
+        };
+        storage::save_atomic_marker(env, &marker);
+
+        assert!(storage::atomic_marker_exists(env, &id));
+        assert_eq!(storage::get_atomic_marker(env, &id).unwrap(), marker);
+        assert_eq!(storage::get_atomic_marker_refreshed(env, &id).unwrap(), marker);
     });
 }
 

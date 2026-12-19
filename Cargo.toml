@@ -4,6 +4,7 @@ members = [
     "contracts/escrow",
     "contracts/verification",
     "contracts/multi_sig",
+    "contracts/licensing",
     "multi_wallet_session",
     "wallet_sign_timeout",
     "contracts/campaign_factory",
@@ -13,7 +14,7 @@ resolver = "2"
 # NOTE (#918): Workspace membership reflects crates present in this checkout.
 # Present contract crates (each with Cargo.toml and
 # [package.metadata.stellar-aid]) are registered above: shared, escrow,
-# verification, multi_sig, campaign_factory. The top-level
+# verification, multi_sig, licensing, campaign_factory. The top-level
 # `multi_wallet_session` and `wallet_sign_timeout` crates are also present and
 # registered. The post-sweep tree registers only the crates above; removed,
 # quarantined and top-level source-file dispositions are recorded in

@@ -199,10 +199,8 @@ pub fn require_not_paused(env: &Env) {
 
 // -- Pause / recovery ---------------------------------------------------------
 
-/// Pause the contract. Any pending recovery is cleared: a fresh stop invalidates
-/// whatever the admin had scheduled before (#711).
-pub fn pause(env: &Env, admin: &Address) {
-    admin.require_auth();
+/// Pause the contract without requiring caller auth (for internal/auto-halt paths).
+pub(crate) fn pause_internal(env: &Env, admin: &Address) {
     env.storage().instance().set(&PauseDataKey::Paused, &true);
     env.storage()
         .instance()
@@ -213,6 +211,13 @@ pub fn pause(env: &Env, admin: &Address) {
             admin: admin.clone(),
         },
     );
+}
+
+/// Pause the contract. Any pending recovery is cleared: a fresh stop invalidates
+/// whatever the admin had scheduled before (#711).
+pub fn pause(env: &Env, admin: &Address) {
+    admin.require_auth();
+    pause_internal(env, admin);
 }
 
 /// Arm a time-locked recovery and return the ledger at which it matures.

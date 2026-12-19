@@ -269,7 +269,7 @@ pub fn maybe_auto_halt(env: &Env) -> bool {
         None => return false,
     };
 
-    pause::pause(env, &admin);
+    pause::pause_internal(env, &admin);
     set_last_halt_ledger(env, now);
 
     env.events().publish(

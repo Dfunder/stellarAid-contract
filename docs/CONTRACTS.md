@@ -1883,7 +1883,7 @@ All `env.events().publish(...)` shapes reachable from escrow, deduplicated acros
 
 ##### `CrossContractConsistencyFailed`
 - **Code:** `17`
-- **Condition:** Declared for the atomic flow (#656) but **never constructed** — a consistency mismatch in `atomic_escrow_to_commission` records a `Failed` marker and returns `Ok(marker)` instead of this error
+- **Condition:** Returned by `atomic_escrow_to_commission` when the commission agreement contract disagrees with the escrowed amount; persists an `AtomicCommitState::Failed` marker before returning `Err(EscrowError::CrossContractConsistencyFailed)` so callers and generated SDK clients receive a typed failure and no token transfer occurs.
 
 
 **Storage.** See [STORAGE.md](./STORAGE.md#escrow).

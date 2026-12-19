@@ -213,6 +213,7 @@ Every escrow state transition now publishes a topic, with the funding gap closed
 | expire | `expire_escrow` | `escrow`/`expired` |
 | atomic commit finalize | `finalize_atomic_commit` | `escrow`/`settled` (new) |
 | atomic commit rollback | `rollback_atomic_commit` | `corr`-topic `rollback` |
+| admin transfer cancelled | `cancel_admin_transfer` | `esc`/`adm_cncl` (`AdminTransferCancelledEvent`) |
 
 #### Correlation Events (Escrow)
 

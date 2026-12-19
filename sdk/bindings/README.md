@@ -102,19 +102,26 @@ const receipt = await client.simulateOpenDispute("commission-1", from);
 ```
 
 Per-contract typed clients ([`contracts.ts`](src/contracts/contracts.ts)) pin the
-on-chain signatures from `contracts/` for escrow, commission agreements,
-disputes and campaigns. They expose only `simulate*` methods and read-only
-getters. To submit a transaction, call `ContractClient.send(method, args)`
-with the same method name and arguments.
+on-chain signatures for supported workspace contracts:
+
+* `EscrowClient` (`contracts/escrow`) — `simulateCreateEscrow`, `simulateOpenDispute`,
+  `simulateRelease`, `simulateRefund`, and `getEscrow`.
+
+For other registered workspace contracts (`contracts/verification`,
+`contracts/multi_sig`, `contracts/campaign_factory`), use `ContractClient`
+directly with `simulate(method, args)` / `send(method, args)`. Bindings for
+absent crates (`commission_agreement`, `dispute_arbiter`, `campaign`) are not
+exported.
+
+Typed clients expose only `simulate*` methods and read-only getters. To submit
+a transaction, call `ContractClient.send(method, args)` with the same method
+name and arguments:
 
 * `simulate` fetches the source account from Horizon, builds a single invoke
   transaction and simulates it to report the result, events and fee. It never
   signs or submits.
 * `send` builds the invoke transaction, signs it through the wallet adapter,
   submits it and polls `getTransactionStatus` until it reaches a terminal state.
-disputes and campaigns. `simulate`/`send` mirror the Rust SDK's flow: fetch the
-source account from Horizon, build a single invoke transaction, simulate for a
-realistic fee, sign through the wallet, submit and poll
 
 ## Security & Dependency Auditing
 
@@ -137,8 +144,12 @@ client.simulate("deposit", [subscriber, { type: "i128", value: 10_0000000n }]);
 ### Events (`events.ts`)
 
 `subscribeTransaction` is the "listening for events" surface — a polling loop
-over `getTransactionStatus` matching the worker's lifecycle handling.
-`decodeRawEvents` converts the RPC's raw event fragments into `ParsedEvent`s.
+over `getTransactionStatus` matching the worker's lifecycle handling. When the
+transaction reaches a terminal `SUCCESS` or `FAILED` status, it calls
+`getTransaction(hash)` (when provided by the `RpcClient`) and decodes the raw
+events with `decodeRawEvents`, falling back to `[]` when the RPC omits
+`events`. `decodeRawEvents` converts the RPC's raw event fragments into
+`ParsedEvent`s and filters out malformed entries.
 
 ## Checks
 

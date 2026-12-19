@@ -12,26 +12,50 @@ interface AlbedoLib {
 
 declare const window: Window & { albedo?: AlbedoLib };
 
+export class AlbedoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlbedoError";
+  }
+}
+
+function isAlbedoLib(value: unknown): value is AlbedoLib {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as { publicKey?: unknown; tx?: unknown };
+  return typeof candidate.publicKey === "function" && typeof candidate.tx === "function";
+}
+
 // albedo-link is also available as an ES module default export.
 let _albedo: AlbedoLib | undefined;
+
+async function loadAlbedoModule() {
+  try {
+    return await import("albedo-link");
+  } catch {
+    throw new AlbedoError("albedo-link is not installed. Run: npm install albedo-link");
+  }
+}
 
 async function getAlbedo(): Promise<AlbedoLib> {
   if (_albedo) return _albedo;
   if (typeof window !== "undefined" && window.albedo) {
+    if (!isAlbedoLib(window.albedo)) {
+      throw new AlbedoError("window.albedo has an invalid shape: expected publicKey and tx functions");
+    }
     _albedo = window.albedo;
     return _albedo;
   }
-  try {
-    // Indirect specifier prevents TypeScript from statically resolving the
-    // optional peer dependency, which may not be installed in all environments.
-    const specifier = "albedo-link";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mod = await (Function("s", "return import(s)")(specifier) as Promise<any>);
-    _albedo = (mod.default ?? mod) as AlbedoLib;
-    return _albedo;
-  } catch {
-    throw new Error("albedo-link is not installed. Run: npm install albedo-link");
+
+  const mod = await loadAlbedoModule();
+  const candidate: unknown = "default" in mod && mod.default !== undefined ? mod.default : mod;
+  if (!isAlbedoLib(candidate)) {
+    throw new AlbedoError("albedo-link module has an invalid shape: expected publicKey and tx functions");
   }
+
+  _albedo = candidate;
+  return _albedo;
 }
 
 export class AlbedoAdapter implements WalletAdapter {

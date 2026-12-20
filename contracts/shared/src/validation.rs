@@ -77,3 +77,72 @@ pub fn require_id_len(id: &Bytes, max_len: u32, field: &str) {
 pub fn is_id_len_valid(id: &Bytes, max_len: u32) -> bool {
     id.len() <= max_len
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    #[test]
+    fn max_constants_have_expected_values() {
+        assert_eq!(MAX_TITLE_LEN, 128);
+        assert_eq!(MAX_DESCRIPTION_LEN, 512);
+        assert_eq!(MAX_MEMO_LEN, 256);
+        assert_eq!(MAX_ID_LEN, 64);
+    }
+
+    #[test]
+    fn is_string_len_valid_boundary() {
+        let env = soroban_sdk::Env::default();
+        let short = soroban_sdk::String::from_str(&env, "a");
+        let exactly = soroban_sdk::String::from_str(&env, &"a".repeat(MAX_TITLE_LEN as usize));
+        let over = soroban_sdk::String::from_str(
+            &env,
+            &"a".repeat((MAX_TITLE_LEN + 1) as usize),
+        );
+
+        assert!(is_string_len_valid(&short, MAX_TITLE_LEN));
+        assert!(is_string_len_valid(&exactly, MAX_TITLE_LEN));
+        assert!(!is_string_len_valid(&over, MAX_TITLE_LEN));
+    }
+
+    #[test]
+    fn is_id_len_valid_boundary() {
+        let env = soroban_sdk::Env::default();
+        let short = soroban_sdk::Bytes::from_slice(&env, &[0u8]);
+        let exactly = soroban_sdk::Bytes::from_slice(
+            &env,
+            &[0u8; MAX_ID_LEN as usize],
+        );
+        let over = soroban_sdk::Bytes::from_slice(
+            &env,
+            &[0u8; (MAX_ID_LEN + 1) as usize],
+        );
+
+        assert!(is_id_len_valid(&short, MAX_ID_LEN));
+        assert!(is_id_len_valid(&exactly, MAX_ID_LEN));
+        assert!(!is_id_len_valid(&over, MAX_ID_LEN));
+    }
+
+    #[test]
+    #[should_panic]
+    fn require_string_len_panics_over_limit() {
+        let env = soroban_sdk::Env::default();
+        let over = soroban_sdk::String::from_str(
+            &env,
+            &"a".repeat((MAX_TITLE_LEN + 1) as usize),
+        );
+        require_string_len(&over, MAX_TITLE_LEN, "title");
+    }
+
+    #[test]
+    #[should_panic]
+    fn require_id_len_panics_over_limit() {
+        let env = soroban_sdk::Env::default();
+        let over = soroban_sdk::Bytes::from_slice(
+            &env,
+            &[0u8; (MAX_ID_LEN + 1) as usize],
+        );
+        require_id_len(&over, MAX_ID_LEN, "id");
+    }
+}

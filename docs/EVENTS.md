@@ -37,7 +37,6 @@ env.events().publish(topics_tuple, payload_tuple);
    - [12. Verification Contract](#12-verification-contract)
    - [13. Messaging Contract](#13-messaging-contract)
    - [14. Shared / Pause & Lookup Events](#14-shared--pause--lookup-events)
-3. [Event Data Structures & Encoding](#event-data-structures--encoding)
 3. [Campaign Event Schema Reference](#campaign-event-schema-reference)
    - [Naming convention](#naming-convention)
    - [Topic layout](#topic-layout)
@@ -98,6 +97,11 @@ env.events().publish(
 ### 1. Escrow Contract
 
 Emitted by `contracts/escrow` during payment custody lifecycle.
+
+#### `esc` / `init`
+* **Trigger:** `initialize`
+* **Condition:** First-time initialization of the escrow admin and pause state. Not emitted on subsequent calls that return `AlreadyExists`.
+* **Payload:** `admin: Address`
 
 #### `escrow` / `created`
 * **Trigger:** `create_escrow`
@@ -213,6 +217,7 @@ Every escrow state transition now publishes a topic, with the funding gap closed
 | expire | `expire_escrow` | `escrow`/`expired` |
 | atomic commit finalize | `finalize_atomic_commit` | `escrow`/`settled` (new) |
 | atomic commit rollback | `rollback_atomic_commit` | `corr`-topic `rollback` |
+| admin transfer cancelled | `cancel_admin_transfer` | `esc`/`adm_cncl` (`AdminTransferCancelledEvent`) |
 
 #### Correlation Events (Escrow)
 

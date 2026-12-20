@@ -418,3 +418,31 @@ fn test_get_version_after_initialize() {
     let meta = client.get_version_metadata();
     assert_eq!(meta.storage_schema, 1);
 }
+
+#[test]
+fn test_initialize_emits_event_once() {
+    use soroban_sdk::testutils::{Address as _, Events as _};
+    use soroban_sdk::{symbol_short, Address, IntoVal, Val};
+
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, EscrowContract);
+    let client = crate::EscrowContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+
+    client.initialize(&admin);
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 1);
+    let (emitter, topics, data) = events.get(0).unwrap();
+    assert_eq!(emitter, contract_id);
+    let expected_topics: soroban_sdk::Vec<Val> =
+        (symbol_short!("esc"), symbol_short!("init")).into_val(&env);
+    assert_eq!(topics, expected_topics);
+    let expected_data: Val = admin.clone().into_val(&env);
+    assert_eq!(data, expected_data);
+
+    let second = client.try_initialize(&admin);
+    assert_eq!(second, Err(Ok(crate::errors::EscrowError::AlreadyExists)));
+    assert_eq!(env.events().all().len(), 0);
+}

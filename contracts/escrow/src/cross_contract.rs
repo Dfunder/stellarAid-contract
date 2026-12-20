@@ -38,11 +38,7 @@ pub const GET_ESCROW_AMOUNT_SYMBOL: &str = "get_escrow_amount";
 ///
 /// Dispute resolution must call this rather than reading the token balance of
 /// the whole escrow contract: one contract holds many commissions.
-pub fn get_escrow_amount(
-    env: &Env,
-    escrow_contract: &Address,
-    commission_id: &Bytes,
-) -> i128 {
+pub fn get_escrow_amount(env: &Env, escrow_contract: &Address, commission_id: &Bytes) -> i128 {
     env.invoke_contract(
         escrow_contract,
         &Symbol::new(env, GET_ESCROW_AMOUNT_SYMBOL),
@@ -205,7 +201,7 @@ fn load_marker(env: &Env, commission_id: &Bytes) -> Result<AtomicCommitMarker, E
     if !storage::atomic_marker_exists(env, commission_id) {
         return Err(EscrowError::NotFound);
     }
-    let mut marker = storage::get_atomic_marker(env, commission_id);
+    let mut marker = storage::get_atomic_marker(env, commission_id)?;
 
     // #988: an `InProgress` commit that has outlived its bounded lifetime is
     // resolved to a definite terminal state rather than left to expire in
@@ -257,7 +253,7 @@ pub fn begin_atomic_commit(
     if !storage::escrow_exists(env, commission_id) {
         return Err(EscrowError::NotFound);
     }
-    let record = storage::get_escrow(env, commission_id);
+    let record = storage::get_escrow(env, commission_id)?;
     if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed {
         return Err(EscrowError::InvalidStatus);
     }
@@ -326,7 +322,7 @@ pub fn finalize_atomic_commit(
         return Err(EscrowError::AtomicCommitNotReady);
     }
 
-    let mut record = storage::get_escrow(env, commission_id);
+    let mut record = storage::get_escrow(env, commission_id)?;
     if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed {
         return Err(EscrowError::InvalidStatus);
     }
@@ -396,7 +392,7 @@ pub fn atomic_escrow_to_commission(
         if !storage::escrow_exists(env, commission_id) {
             return Err(EscrowError::NotFound);
         }
-        let record = storage::get_escrow(env, commission_id);
+        let record = storage::get_escrow(env, commission_id)?;
         if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed
         {
             return Err(EscrowError::InvalidStatus);
@@ -414,7 +410,7 @@ pub fn atomic_escrow_to_commission(
                 settled_ledger: None,
             };
             storage::save_atomic_marker(env, &marker);
-            return Ok(marker);
+            return Err(EscrowError::CrossContractConsistencyFailed);
         }
 
         let (fee, payout) = crate::calculate_fee_split(record.amount, record.fee_bps)?;

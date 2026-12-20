@@ -11,7 +11,19 @@ pub enum DataKey {
     Initialized,
     Campaigns,
     CampaignWasmHash,
+    /// `creator` → `Vec<Address>` of campaign contracts they deployed.
+    /// Maintained in `deploy_campaign` so `get_campaigns_by_creator` can
+    /// answer without scanning the whole registry (issue #1097).
+    CampaignsByCreator(Address),
 }
+
+/// Maximum number of campaigns the factory registry holds. Keeps the
+/// instance-stored `Campaigns` entry from growing without bound and turning
+/// every deploy into an eventually-failing O(n) rewrite.
+pub const MAX_CAMPAIGNS: u32 = 500;
+
+/// Maximum byte length for the deploy `_params` payload.
+pub const MAX_PARAMS_LEN: u32 = 4_096;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -24,13 +36,25 @@ pub struct CampaignDeployedEvent {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum CampaignFactoryError {
+    /// The factory has already been initialized; `initialize` may only run once.
     AlreadyInitialized = 1,
+    /// The factory has not been initialized yet; admin-gated entry points fail
+    /// with this until `initialize` has been called.
     NotInitialized = 2,
+    /// The campaign Wasm hash has not been set, so no campaign can be deployed.
     WasmHashNotSet = 3,
+    /// The caller is not the factory admin.
     Unauthorized = 4,
+    /// The campaign registry is at [`MAX_CAMPAIGNS`]; deploy fails with this
+    /// typed error instead of a host trap once the entry approaches
+    /// ledger-entry size.
+    RegistryFull = 5,
+    /// The deploy `_params` payload is empty or exceeds [`MAX_PARAMS_LEN`].
+    InvalidParams = 6,
 }
 
 #[contractclient(name = "CampaignContractClient")]
+#[allow(dead_code)]
 trait CampaignContractTrait {
     fn get_admin(env: Env) -> Address;
 }
@@ -126,17 +150,38 @@ impl CampaignFactory {
 
         creator.require_auth();
 
+        if params.is_empty() || params.len() > MAX_PARAMS_LEN {
+            return Err(CampaignFactoryError::InvalidParams);
+        }
+
+        let campaigns = read_campaigns(&env);
+        if campaigns.len() >= MAX_CAMPAIGNS {
+            return Err(CampaignFactoryError::RegistryFull);
+        }
+
         let salt = env.crypto().sha256(&params).to_bytes();
         let contract_id = env
             .deployer()
             .with_address(creator.clone(), salt)
             .deploy(hash);
 
-        let mut campaigns = read_campaigns(&env);
+        let mut campaigns = campaigns;
         campaigns.push_back(contract_id.clone());
         env.storage()
             .instance()
             .set(&DataKey::Campaigns, &campaigns);
+
+        // Reverse index: creator -> their campaigns, so lookups by creator do
+        // not scan the whole registry (issue #1097).
+        let mut creator_campaigns: Vec<Address> = env
+            .storage()
+            .instance()
+            .get(&DataKey::CampaignsByCreator(creator.clone()))
+            .unwrap_or_else(|| Vec::new(&env));
+        creator_campaigns.push_back(contract_id.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::CampaignsByCreator(creator), &creator_campaigns);
 
         env.events().publish(
             (Symbol::new(&env, "campaign_deployed"),),
@@ -175,54 +220,26 @@ impl CampaignFactory {
         shared::pagination::paginated(&env, &campaigns, offset, limit)
     }
 
-    /// Every campaign in the registry whose admin is `creator`.
-    ///
-    /// Unbounded, and more expensive than it looks: this is one cross-contract
-    /// `get_admin` call per registered campaign, so its cost grows with the
-    /// whole registry rather than with the number of matches. Prefer
-    /// [`get_campaigns_by_creator_page`](Self::get_campaigns_by_creator_page).
+    /// Every campaign in the registry whose admin is `creator`, read from the
+    /// per-creator reverse index maintained in `deploy_campaign` — no
+    /// full-registry scan or per-campaign cross-contract calls (issue #1097).
     pub fn get_campaigns_by_creator(env: Env, creator: Address) -> Vec<Address> {
-        campaigns_by_creator(&env, &creator)
+        env.storage()
+            .instance()
+            .get(&DataKey::CampaignsByCreator(creator))
+            .unwrap_or_else(|| Vec::new(&env))
     }
 
     /// A bounded page of `creator`'s campaigns, plus its `PageInfo`.
-    ///
-    /// The page bounds the *response*, not the work: the registry is still
-    /// scanned end to end and one `get_admin` call is still made per registered
-    /// campaign, because the matches cannot be located without the scan. What
-    /// this buys is a bounded response and an honest `PageInfo`, so a client can
-    /// tell a truncated page from a complete answer. A future version should
-    /// maintain a `DataKey::CampaignsByCreator(Address)` reverse index written
-    /// in `deploy_campaign` — see the note on reverse indexes in
-    /// `docs/QUERY_OPTIMIZATION.md` §4.
     pub fn get_campaigns_by_creator_page(
         env: Env,
         creator: Address,
         offset: u32,
         limit: u32,
     ) -> (Vec<Address>, shared::pagination::PageInfo) {
-        let matched = campaigns_by_creator(&env, &creator);
+        let matched = Self::get_campaigns_by_creator(env, creator);
         shared::pagination::paginated(&env, &matched, offset, limit)
     }
-}
-
-/// Campaigns in the registry whose admin is `creator`.
-///
-/// Kept out of the `#[contractimpl]` block: the two readers above call it, and
-/// a plain function is not added to the contract spec.
-fn campaigns_by_creator(env: &Env, creator: &Address) -> Vec<Address> {
-    let campaigns = read_campaigns(env);
-    let mut filtered = Vec::new(env);
-
-    for campaign in campaigns.iter() {
-        let contract_id = campaign;
-        let client = CampaignContractClient::new(env, &contract_id);
-        if client.get_admin() == *creator {
-            filtered.push_back(contract_id);
-        }
-    }
-
-    filtered
 }
 
 #[cfg(test)]

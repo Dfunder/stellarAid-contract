@@ -142,7 +142,10 @@ mod tests {
             let k = symbol_short!("k");
             assert_eq!(instance::get::<_, u32>(&env, &k), None);
             assert_eq!(instance::get_or(&env, &k, 7_u32), 7);
-            assert_eq!(persistent::require::<_, u32, _>(&env, &k, "missing"), Err("missing"));
+            assert_eq!(
+                persistent::require::<_, u32, _>(&env, &k, "missing"),
+                Err("missing")
+            );
 
             instance::set(&env, &k, &42_u32);
             assert!(instance::has(&env, &k));

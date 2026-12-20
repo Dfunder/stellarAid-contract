@@ -18,8 +18,6 @@ pub use invariants::InvariantError;
 use errors::EscrowError;
 use storage::{escrow_exists, get_escrow, save_escrow, CommissionStatus, EscrowRecord};
 
-
-
 /// Emit a correlated event `(domain, action, "corr")` carrying a deterministic
 /// correlation id derived from the shared operation key (#661).
 ///
@@ -55,14 +53,19 @@ enum PauseKey {
     PendingAdmin,
 }
 
-/// Require the escrow contract is not paused.
-fn require_not_paused(env: &Env) -> Result<(), EscrowError> {
-    let paused: bool = env
+/// Single pause view (#1103): escrow flag OR the shared kill switch (halt / rollback).
+fn escrow_paused(env: &Env) -> bool {
+    let local: bool = env
         .storage()
         .instance()
         .get(&PauseKey::Paused)
         .unwrap_or(false);
-    if paused {
+    local || shared::pause::is_paused(env)
+}
+
+/// Require the escrow contract is not paused.
+fn require_not_paused(env: &Env) -> Result<(), EscrowError> {
+    if escrow_paused(env) {
         Err(EscrowError::ContractPaused)
     } else {
         Ok(())
@@ -120,10 +123,28 @@ impl EscrowContract {
         }
         env.storage().instance().set(&PauseKey::Admin, &admin);
         env.storage().instance().set(&PauseKey::Paused, &false);
+        env.events()
+            .publish((symbol_short!("esc"), symbol_short!("init")), admin);
         Ok(())
     }
 
-    shared::impl_semver_queries!();
+    pub fn get_version(env: Env) -> shared::upgrade::ContractVersion {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn get_version_metadata(env: Env) -> shared::version::VersionMetadata {
+        shared::version::query_metadata(&env, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn is_version_compatible(env: Env, major: u32, minor: u32, patch: u32) -> bool {
+        shared::version::query(&env, env!("CARGO_PKG_VERSION")).is_compatible_with(
+            &shared::upgrade::ContractVersion {
+                major,
+                minor,
+                patch,
+            },
+        )
+    }
 
     /// Pause the escrow contract — blocks `create_escrow` and `refund_client`.
     /// Only callable by the escrow admin set during `initialize`.
@@ -164,10 +185,7 @@ impl EscrowContract {
 
     /// Returns `true` when the contract is currently paused.
     pub fn is_paused(env: Env) -> bool {
-        env.storage()
-            .instance()
-            .get(&PauseKey::Paused)
-            .unwrap_or(false)
+        escrow_paused(&env)
     }
 
     // ── Admin key rotation (closes #635) ─────────────────────────────────────
@@ -238,7 +256,14 @@ impl EscrowContract {
         if stored != admin {
             return Err(EscrowError::Unauthorized);
         }
+        if !env.storage().instance().has(&PauseKey::PendingAdmin) {
+            return Ok(());
+        }
         env.storage().instance().remove(&PauseKey::PendingAdmin);
+        env.events().publish(
+            (symbol_short!("esc"), symbol_short!("adm_cncl")),
+            shared::admin::AdminTransferCancelledEvent { admin },
+        );
         Ok(())
     }
 
@@ -263,9 +288,7 @@ impl EscrowContract {
         // CHECKS
         require_not_paused(&env)?;
         shared::circuit_breaker::require_not_halted(&env)?;
-        if amount <= 0 {
-            return Err(EscrowError::InvalidAmount);
-        }
+        shared::guard::check_positive(amount).map_err(|_| EscrowError::InvalidAmount)?;
         if escrow_exists(&env, &commission_id) {
             return Err(EscrowError::AlreadyExists);
         }
@@ -336,6 +359,7 @@ impl EscrowContract {
                 &commission_id,
                 &commission_id,
             );
+            shared::circuit_breaker::record_success(&env);
             Ok(())
         })
     }
@@ -349,7 +373,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked {
             return Err(EscrowError::InvalidStatus);
         }
@@ -412,7 +436,7 @@ impl EscrowContract {
         // CHECKS
         require_not_paused(&env)?;
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::Disputed {
             return Err(EscrowError::InvalidStatus);
         }
@@ -466,7 +490,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked {
             return Err(EscrowError::InvalidStatus);
         }
@@ -492,6 +516,42 @@ impl EscrowContract {
         Ok(())
     }
 
+    /// Admin-only recovery for an `Expired` escrow (#1104): refunds the client the
+    /// unreleased remainder and marks it `Refunded`; artist releases are untouched.
+    pub fn recover_expired(
+        env: Env,
+        admin: Address,
+        commission_id: Bytes,
+        config_contract: Address,
+    ) -> Result<i128, EscrowError> {
+        admin.require_auth();
+        let stored: Option<Address> = env.storage().instance().get(&PauseKey::Admin);
+        if stored != Some(admin.clone()) {
+            return Err(EscrowError::Unauthorized);
+        }
+        let mut r = get_escrow(&env, &commission_id);
+        if r.status != CommissionStatus::Expired {
+            return Err(EscrowError::InvalidStatus);
+        }
+        let remainder = r.amount - r.released_amount;
+        let usdc: Address = env.invoke_contract(
+            &config_contract,
+            &symbol_short!("get_usdc"),
+            soroban_sdk::vec![&env],
+        );
+        storage::with_reentrancy_guard(&env, || {
+            r.status = CommissionStatus::Refunded;
+            save_escrow(&env, &r);
+            let this = env.current_contract_address();
+            token::Client::new(&env, &usdc).transfer(&this, &r.client, &remainder);
+            env.events().publish(
+                (symbol_short!("escrow"), symbol_short!("recovered")),
+                (commission_id.clone(), admin.clone(), remainder),
+            );
+            Ok(remainder)
+        })
+    }
+
     /// Closes #482 (CEI), #486 (events), #586 (dispute-period TTL extension).
     pub fn open_dispute(
         env: Env,
@@ -502,7 +562,7 @@ impl EscrowContract {
 
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status == CommissionStatus::Disputed {
             return Err(EscrowError::DisputeAlreadyOpen);
         }
@@ -593,13 +653,11 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::PartiallyReleased {
             return Err(EscrowError::InvalidStatus);
         }
-        if release_amount <= 0 {
-            return Err(EscrowError::InvalidAmount);
-        }
+        shared::guard::check_positive(release_amount).map_err(|_| EscrowError::InvalidAmount)?;
 
         let remaining = r
             .amount
@@ -693,7 +751,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::PartiallyReleased {
             return Err(EscrowError::InvalidStatus);
         }
@@ -783,7 +841,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked
             && r.status != CommissionStatus::Disputed
             && r.status != CommissionStatus::PartiallyReleased
@@ -855,10 +913,7 @@ impl EscrowContract {
     }
 
     pub fn get_escrow(env: Env, commission_id: Bytes) -> Result<EscrowRecord, EscrowError> {
-        if !escrow_exists(&env, &commission_id) {
-            return Err(EscrowError::NotFound);
-        }
-        Ok(storage::get_escrow(&env, &commission_id))
+        storage::get_escrow(&env, &commission_id)
     }
 
     /// Read-only amount escrowed for **one** commission (closes #1093).
@@ -869,7 +924,7 @@ impl EscrowContract {
     /// The value is the originally escrowed amount, independent of status
     /// (Locked, PartiallyReleased, Expired, Refunded, ...).
     pub fn get_escrow_amount(env: Env, commission_id: Bytes) -> Result<i128, EscrowError> {
-        Ok(get_escrow(&env, &commission_id)?.amount)
+        Ok(Self::get_escrow(env, commission_id)?.amount)
     }
 
     // ── Atomic escrow-to-commission flow (closes #656) ────────────────────
@@ -969,7 +1024,7 @@ impl EscrowContract {
     /// the token contract — for on-chain balance verification use
     /// [`Self::verify_contract_balance`].
     pub fn verify_escrow_invariants(env: Env, commission_id: Bytes) -> Result<bool, EscrowError> {
-        let record = get_escrow(&env, &commission_id);
+        let record = get_escrow(&env, &commission_id)?;
         invariants::verify_balance_consistency(&env, &record)?;
         Ok(true)
     }
@@ -983,7 +1038,7 @@ impl EscrowContract {
         commission_id: Bytes,
         commission_contract: Address,
     ) -> Result<bool, EscrowError> {
-        let record = get_escrow(&env, &commission_id);
+        let record = get_escrow(&env, &commission_id)?;
         let result =
             invariants::verify_escrow_amount(&env, &commission_contract, &commission_id, &record)?;
         Ok(result.is_some())
@@ -1003,23 +1058,11 @@ impl EscrowContract {
 
     /// One-call operator view: anomaly flag, status, metrics, SLA targets,
     /// alert config and rollout state, all read from the same ledger.
-    /// Read-only (no alert event, no rollback), so it is safe to simulate.
-    pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
-        shared::health::health_snapshot(&env)
-    /// One-call operator view: anomaly flag, status, metrics, SLA targets,
-    /// alert config and rollout state, all read from the same ledger.
     /// Read-only (no alert event, no auto-rollback), so it is safe to simulate.
     /// Prefer this over calling detect_anomaly, get_health_metrics,
     /// get_sla_targets, get_alert_config and get_rollout_state separately.
     pub fn get_health_snapshot(env: Env) -> shared::health::HealthSnapshot {
         shared::health::health_snapshot(&env)
-    }
-    pub fn health_check(env: Env) -> shared::health::HealthReport {
-        let report = shared::health::health_check(&env);
-        if report.anomaly {
-            shared::rollout::maybe_auto_rollback(&env);
-        }
-        report
     }
     pub fn get_health_metrics(env: Env) -> shared::health::HealthMetrics {
         shared::health::get_metrics(&env)
@@ -1036,10 +1079,20 @@ impl EscrowContract {
         shared::health::set_alert_config(&env, config);
     }
     /// Record one invocation outcome sample (`ok = false` counts as an error).
-    /// Replaces the former `report_ok` / `report_error` pair.
+    /// Feeds the circuit-breaker health counters and evaluates auto-halt on failure.
     pub fn report_outcome(env: Env, admin: Address, ok: bool) {
         admin.require_auth();
-        shared::health::record_outcome(&env, ok);
+        if ok {
+            shared::circuit_breaker::record_success(&env);
+        } else {
+            shared::circuit_breaker::record_failure(&env);
+        }
+    }
+
+    /// Permissionless evaluation of the circuit-breaker auto-halt condition.
+    /// Returns `true` if the error rate crossed the threshold and halted the contract.
+    pub fn evaluate_auto_halt(env: Env) -> bool {
+        shared::circuit_breaker::maybe_auto_halt(&env)
     }
     pub fn set_feature_flag(env: Env, admin: Address, flag: soroban_sdk::Symbol, enabled: bool) {
         admin.require_auth();
@@ -1094,7 +1147,6 @@ impl EscrowContract {
     /// `open_dispute` from executing. The pause flag and time-locked recovery
     /// from [`shared::pause`] are reused.
     pub fn halt(env: Env, admin: Address) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()
@@ -1113,7 +1165,6 @@ impl EscrowContract {
     /// If a time-locked recovery was scheduled via `schedule_recovery`, the
     /// lock must have matured first.
     pub fn resume(env: Env, admin: Address) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()
@@ -1148,7 +1199,6 @@ impl EscrowContract {
         admin: Address,
         halt_error_bps: u32,
     ) -> Result<(), EscrowError> {
-        admin.require_auth();
         let stored: Address = env
             .storage()
             .instance()

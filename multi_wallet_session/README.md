@@ -15,3 +15,11 @@
 cargo check -p multi_wallet_session --target wasm32-unknown-unknown
 cargo build -p multi_wallet_session --target wasm32-unknown-unknown --release
 ```
+
+## Tests
+
+Run the session lifecycle and flow-lock tests with:
+
+```bash
+cargo test -p multi_wallet_session
+```

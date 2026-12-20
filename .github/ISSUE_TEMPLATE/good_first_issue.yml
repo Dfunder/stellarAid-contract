@@ -1,0 +1,25 @@
+name: 👋 Good first issue
+description: A starter task for new contributors
+title: "[good first issue] "
+labels: ["good first issue", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for wanting to contribute to StellarAid! This is a
+        beginner-friendly task. No prior familiarity with the codebase is
+        required.
+  - type: textarea
+    id: what-interests-you
+    attributes:
+      label: What interests you about this issue?
+      description: A sentence or two is enough.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirm
+      options:
+        - label: I have read CONTRIBUTING.md and will run the repo's checks before opening my PR.
+          required: true

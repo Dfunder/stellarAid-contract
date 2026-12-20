@@ -72,7 +72,7 @@ const config: ContractClientConfig = {
 
 // Simulate without paying, to see cost and events. Nothing is submitted.
 const escrow = await EscrowClient.for(config);
-const sim = await escrow.simulateCreateEscrow("commission-1", from, to, 1_000_000_000);
+const sim = await escrow.simulateCreateEscrow("commission-1", from, to, 1_000_000_000, configContract);
 console.log(sim.minResourceFee, sim.events);
 
 // Dry-run a dispute. simulate* methods NEVER submit a transaction.
@@ -94,7 +94,7 @@ const client = await EscrowClient.for({
 });
 
 // simulate without paying, to show cost + events:
-const sim = await client.simulateCreateEscrow("commission-1", from, to, 1_000_000_000);
+const sim = await client.simulateCreateEscrow("commission-1", from, to, 1_000_000_000, configContract);
 console.log(sim.minResourceFee, sim.events);
 
 // or build + sign + submit + poll to a terminal state:

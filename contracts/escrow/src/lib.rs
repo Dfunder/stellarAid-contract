@@ -351,7 +351,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked {
             return Err(EscrowError::InvalidStatus);
         }
@@ -414,7 +414,7 @@ impl EscrowContract {
         // CHECKS
         require_not_paused(&env)?;
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::Disputed {
             return Err(EscrowError::InvalidStatus);
         }
@@ -468,7 +468,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked {
             return Err(EscrowError::InvalidStatus);
         }
@@ -540,7 +540,7 @@ impl EscrowContract {
 
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status == CommissionStatus::Disputed {
             return Err(EscrowError::DisputeAlreadyOpen);
         }
@@ -631,7 +631,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::PartiallyReleased {
             return Err(EscrowError::InvalidStatus);
         }
@@ -731,7 +731,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked && r.status != CommissionStatus::PartiallyReleased {
             return Err(EscrowError::InvalidStatus);
         }
@@ -821,7 +821,7 @@ impl EscrowContract {
     ) -> Result<(), EscrowError> {
         // CHECKS
         shared::circuit_breaker::require_not_halted(&env)?;
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Locked
             && r.status != CommissionStatus::Disputed
             && r.status != CommissionStatus::PartiallyReleased
@@ -893,10 +893,7 @@ impl EscrowContract {
     }
 
     pub fn get_escrow(env: Env, commission_id: Bytes) -> Result<EscrowRecord, EscrowError> {
-        if !escrow_exists(&env, &commission_id) {
-            return Err(EscrowError::NotFound);
-        }
-        Ok(storage::get_escrow(&env, &commission_id))
+        storage::get_escrow(&env, &commission_id)
     }
 
     /// Read-only amount escrowed for **one** commission (closes #1093).
@@ -1007,7 +1004,7 @@ impl EscrowContract {
     /// the token contract — for on-chain balance verification use
     /// [`Self::verify_contract_balance`].
     pub fn verify_escrow_invariants(env: Env, commission_id: Bytes) -> Result<bool, EscrowError> {
-        let record = get_escrow(&env, &commission_id);
+        let record = get_escrow(&env, &commission_id)?;
         invariants::verify_balance_consistency(&env, &record)?;
         Ok(true)
     }
@@ -1021,7 +1018,7 @@ impl EscrowContract {
         commission_id: Bytes,
         commission_contract: Address,
     ) -> Result<bool, EscrowError> {
-        let record = get_escrow(&env, &commission_id);
+        let record = get_escrow(&env, &commission_id)?;
         let result =
             invariants::verify_escrow_amount(&env, &commission_contract, &commission_id, &record)?;
         Ok(result.is_some())

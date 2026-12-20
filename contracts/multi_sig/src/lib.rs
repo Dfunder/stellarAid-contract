@@ -82,6 +82,10 @@ const MULTISIG_TTL_LEDGERS: u32 = 1_296_000;
 #[contract]
 pub struct MultiSigContract;
 
+fn has_admin(env: &Env) -> bool {
+    env.storage().instance().has(&DataKey::Admin)
+}
+
 /// Load the configuration, or report that `configure` has not run.
 fn load_config(env: &Env) -> Result<MultiSigConfig, MultiSigError> {
     env.storage()
@@ -175,11 +179,9 @@ impl MultiSigContract {
     /// signer set afterwards.
     pub fn initialize(env: Env, admin: Address) -> Result<(), MultiSigError> {
         admin.require_auth();
-        shared::initialization::ensure_not_initialized(
-            &env,
-            &DataKey::Admin,
-            MultiSigError::AlreadyInitialized,
-        )?;
+        if has_admin(&env) {
+            return Err(MultiSigError::AlreadyInitialized);
+        }
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.events().publish((symbol_short!("ms_init"),), admin);
         Ok(())

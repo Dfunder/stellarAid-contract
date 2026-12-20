@@ -178,12 +178,9 @@ impl Verification {
         update_interval: u32,
         history_limit: u32,
     ) -> Result<(), VerificationError> {
-        admin.require_auth();
-        shared::initialization::ensure_not_initialized(
-            &env,
-            &DataKey::Admin,
-            VerificationError::AlreadyInitialized,
-        )?;
+        if has_admin(&env) {
+            return Err(VerificationError::AlreadyInitialized);
+        }
         if min_score > 100 {
             return Err(VerificationError::InvalidScore);
         }

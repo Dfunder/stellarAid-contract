@@ -79,6 +79,10 @@ export class SorobanRpcClient {
   getTransactionStatus(hash: string): Promise<{ status: string }> {
     return this.call("getTransactionStatus", { hash }) as Promise<{ status: string }>;
   }
+
+  getTransaction(hash: string): Promise<{ status?: string; events?: unknown }> {
+    return this.call("getTransaction", { hash }) as Promise<{ status?: string; events?: unknown }>;
+  }
 }
 
 /** Horizon account lookup, matching the Rust SDK's HorizonClient. */

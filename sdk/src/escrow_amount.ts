@@ -5,6 +5,8 @@
  * keeps the method name in one place and converts the RPC string to bigint.
  */
 
+import { asBigIntString, ValidationError } from './net/validate.js';
+
 export const GET_ESCROW_AMOUNT_METHOD = 'get_escrow_amount' as const;
 
 export type ViewInvoker = (
@@ -13,6 +15,7 @@ export type ViewInvoker = (
   args: readonly string[]
 ) => Promise<unknown>;
 
+/** @deprecated Catch `ValidationError` from `./net/validate.js` or `EscrowAmountValidationError`. */
 export class EscrowAmountValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -27,10 +30,12 @@ export async function getEscrowAmount(
   commissionId: string
 ): Promise<bigint> {
   const value = await invoke(escrowContract, GET_ESCROW_AMOUNT_METHOD, [commissionId]);
-  if (typeof value !== 'string' || !/^-?(?:0|[1-9]\d*)$/.test(value)) {
-    throw new EscrowAmountValidationError(
-      'get_escrow_amount must return a decimal string for an i128 amount'
-    );
+  try {
+    return asBigIntString(value, `${GET_ESCROW_AMOUNT_METHOD}(${commissionId})`);
+  } catch (error: unknown) {
+    if (error instanceof ValidationError) {
+      throw new EscrowAmountValidationError(error.message);
+    }
+    throw error;
   }
-  return BigInt(value);
 }

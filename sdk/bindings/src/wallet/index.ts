@@ -1,6 +1,6 @@
 export type { WalletAdapter } from "./types";
 export { FreighterAdapter } from "./freighter";
-export { AlbedoAdapter } from "./albedo";
+export { AlbedoAdapter, AlbedoError } from "./albedo";
 export { LobstrAdapter } from "./lobstr";
 export {
   WalletAdapterRegistry,

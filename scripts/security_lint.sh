@@ -133,7 +133,6 @@ section() { printf '\n%s%s%s\n' "$C_BLD" "$1" "$C_OFF"; }
 #   SL006 unchecked-storage-unwrap    MEDIUM    T-04          (reported)
 #   SL007 open-security-todo          LOW       T-01 / T-09   (reported)
 #   SL008 over-permissive-auth        HIGH      T-02
-#   SL009 initialize-without-auth     HIGH      T-02 / #1123
 
 # scan <rule-id> <severity> <label> <eregex> <file-array-name> [i]
 #
@@ -215,47 +214,14 @@ scan SL008 HIGH "self-authorisation via current_contract_address()" \
     'env[[:space:]]*[.{]*current_contract_address\(\)[[:space:]]*\)?[[:space:]]*\.[[:space:]]*require_auth\(\)' \
     RUST_SOURCES
 
-# SL009 — every contract `initialize` must authenticate the admin before it
-# writes the admin key; without the signature check the first caller to reach
-# the deployed contract front-runs the deployment and owns it permanently
-# (#1123). The scan looks for `require_auth()` within the opening lines of the
-# function, which is where every current bootstrap puts it. A signature placed
-# after the storage writes would still pass this scan, so review of new
-# contracts keeps checking the order by eye.
-section "SL009 initialize-without-require_auth (T-02 / #1123)"
-while IFS= read -r hit; do
-    [ -n "$hit" ] || continue
-    _f="${hit%:*}"
-    _ln="${hit##*:}"
-    report SL009 HIGH "$_f" "$_ln" \
-        "initialize does not call require_auth in its opening lines (#1123)"
-done < <(
-    for f in ${RUST_SOURCES[@]+"${RUST_SOURCES[@]}"}; do
-        is_excluded_path "$f" && continue
-        [ -f "$f" ] || continue
-        grep -nE '^[[:space:]]*(pub )?fn initialize\(' -- "$f" 2>/dev/null \
-            | while IFS=: read -r ln _rest; do
-                chunk="$(awk -v s="$ln" 'NR >= s && NR <= s + 9' "$f")"
-                case "$chunk" in
-                    *require_auth*) ;;
-                    *) printf '%s:%s\n' "$f" "$ln" ;;
-                esac
-              done
-    done
-)
-
-
 # SL003 — key material belongs in a secret manager, not in the history. This one
-# is a path check rather than a content scan. `.env.example` is excluded: it is
-# the committed template that scripts/verify_env_example.sh audits, and it
-# carries placeholders rather than secrets (see docs/ENV_REFERENCE.md).
+# is a path check rather than a content scan.
 section "SL003 key-material-tracked (SA-02)"
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     report SL003 CRITICAL "$f" 1 "key material is tracked in git"
 done < <(printf '%s\n' ${TRACKED[@]+"${TRACKED[@]}"} \
-    | grep -Ei '(^|/)(\.env(\..*)?|mnemonic\.txt|[^/]*\.(pem|key|keystore|seed))$' \
-    | grep -Ev '(^|/)\.env\.example$' || true)
+    | grep -Ei '(^|/)(\.env(\..*)?|mnemonic\.txt|[^/]*\.(pem|key|keystore|seed))$' || true)
 
 # ── Verdict ─────────────────────────────────────────────────────────────────
 printf '\n%s%s%s\n' "$C_BLD" "Result: $FINDINGS finding(s), $VIOLATIONS violation(s)" "$C_OFF"

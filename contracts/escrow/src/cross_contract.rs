@@ -205,7 +205,7 @@ fn load_marker(env: &Env, commission_id: &Bytes) -> Result<AtomicCommitMarker, E
     if !storage::atomic_marker_exists(env, commission_id) {
         return Err(EscrowError::NotFound);
     }
-    let mut marker = storage::get_atomic_marker(env, commission_id);
+    let mut marker = storage::get_atomic_marker(env, commission_id)?;
 
     // #988: an `InProgress` commit that has outlived its bounded lifetime is
     // resolved to a definite terminal state rather than left to expire in
@@ -257,7 +257,7 @@ pub fn begin_atomic_commit(
     if !storage::escrow_exists(env, commission_id) {
         return Err(EscrowError::NotFound);
     }
-    let record = storage::get_escrow(env, commission_id);
+    let record = storage::get_escrow(env, commission_id)?;
     if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed {
         return Err(EscrowError::InvalidStatus);
     }
@@ -326,7 +326,7 @@ pub fn finalize_atomic_commit(
         return Err(EscrowError::AtomicCommitNotReady);
     }
 
-    let mut record = storage::get_escrow(env, commission_id);
+    let mut record = storage::get_escrow(env, commission_id)?;
     if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed {
         return Err(EscrowError::InvalidStatus);
     }
@@ -396,7 +396,7 @@ pub fn atomic_escrow_to_commission(
         if !storage::escrow_exists(env, commission_id) {
             return Err(EscrowError::NotFound);
         }
-        let record = storage::get_escrow(env, commission_id);
+        let record = storage::get_escrow(env, commission_id)?;
         if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed
         {
             return Err(EscrowError::InvalidStatus);

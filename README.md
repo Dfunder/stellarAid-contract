@@ -15,6 +15,13 @@
 
 ---
 
+## Contributing and documentation
+
+- **Contributing:** read [CONTRIBUTING.md](CONTRIBUTING.md) for the local checks (`make check`), test commands and tooling you need before opening a PR.
+- **Documentation:** the [docs index](docs/README.md) groups every guide by topic: setup, contracts, security, deployment, ADRs and audits.
+
+---
+
 ## About Lumora
 
 Lumora empowers creators to monetize their talents through a decentralized ecosystem built on the Stellar network.

@@ -28,20 +28,32 @@ export class EscrowClient {
     return new EscrowClient(await ContractClient.for(config));
   }
 
-  simulateCreateEscrow(commissionId: string, client: ScAddress, artist: ScAddress, amount: number): Promise<Simulation> {
-    return this.client.simulate("create_escrow", [commissionId, client, artist, { type: "i128", value: amount }]);
+  simulateCreateEscrow(
+    commissionId: string,
+    client: ScAddress,
+    artist: ScAddress,
+    amount: number,
+    configContract: ScAddress,
+  ): Promise<Simulation> {
+    return this.client.simulate("create_escrow", [
+      commissionId,
+      client,
+      artist,
+      { type: "i128", value: amount },
+      configContract,
+    ]);
   }
 
   simulateOpenDispute(commissionId: string, by: ScAddress): Promise<Simulation> {
     return this.client.simulate("open_dispute", [commissionId, by]);
   }
 
-  simulateRelease(commissionId: string, caller: ScAddress): Promise<Simulation> {
-    return this.client.simulate("release_payment", [commissionId, caller]);
+  simulateRelease(commissionId: string, configContract: ScAddress): Promise<Simulation> {
+    return this.client.simulate("release_payment", [commissionId, configContract]);
   }
 
-  simulateRefund(commissionId: string, caller: ScAddress): Promise<Simulation> {
-    return this.client.simulate("refund_client", [commissionId, caller]);
+  simulateRefund(commissionId: string, configContract: ScAddress): Promise<Simulation> {
+    return this.client.simulate("refund_client", [commissionId, configContract]);
   }
 
   /** Read-only: fetch an escrow record. */

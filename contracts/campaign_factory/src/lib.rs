@@ -24,9 +24,14 @@ pub struct CampaignDeployedEvent {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum CampaignFactoryError {
+    /// The factory has already been initialized; `initialize` may only run once.
     AlreadyInitialized = 1,
+    /// The factory has not been initialized yet; admin-gated entry points fail
+    /// with this until `initialize` has been called.
     NotInitialized = 2,
+    /// The campaign Wasm hash has not been set, so no campaign can be deployed.
     WasmHashNotSet = 3,
+    /// The caller is not the factory admin.
     Unauthorized = 4,
 }
 

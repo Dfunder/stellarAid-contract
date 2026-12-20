@@ -84,3 +84,39 @@ fn fee_split_just_below_overflow_boundary() {
 fn fee_split_overflow_error_code() {
     assert_eq!(EscrowError::ArithmeticOverflow as u32, 12);
 }
+
+// ── Rounding and overflow boundaries (#1224) ───────────────────────────────
+
+#[test]
+fn fee_split_rounds_fee_down_in_favour_of_payout() {
+    // 199 * 50 / 10_000 = 0.995 -> fee truncates to 0, nothing is lost.
+    assert_eq!(calculate_fee_split(199, 50).unwrap(), (0, 199));
+    assert_eq!(calculate_fee_split(9_999, 1).unwrap(), (0, 9_999));
+    assert_eq!(calculate_fee_split(10_001, 1).unwrap(), (1, 10_000));
+    assert_eq!(calculate_fee_split(3, 3_333).unwrap(), (0, 3));
+}
+
+#[test]
+fn fee_split_rounding_never_loses_units() {
+    for (amount, bps) in [(1, 9_999), (7, 1_429), (101, 250), (999_999, 333)] {
+        let (fee, payout) = calculate_fee_split(amount, bps).unwrap();
+        assert_eq!(fee + payout, amount);
+        assert!((0..=amount).contains(&fee));
+    }
+}
+
+#[test]
+fn fee_split_i128_max_overflow_threshold_by_bps() {
+    // 1 bps keeps i128::MAX in range; 2 bps does not.
+    let (fee, payout) = calculate_fee_split(i128::MAX, 1).unwrap();
+    assert_eq!(fee, i128::MAX / 10_000);
+    assert_eq!(fee + payout, i128::MAX);
+    assert_eq!(
+        calculate_fee_split(i128::MAX, 2).unwrap_err(),
+        EscrowError::ArithmeticOverflow
+    );
+    assert_eq!(
+        calculate_fee_split(i128::MAX / 2 + 1, 2).unwrap_err(),
+        EscrowError::ArithmeticOverflow
+    );
+}

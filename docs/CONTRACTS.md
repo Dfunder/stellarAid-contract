@@ -3968,7 +3968,8 @@ There is no `#[contractimpl]` block, so no row below is an addressable contract 
 | `require_not_paused_typed` | `pause::require_not_paused_typed(env: &Env) -> Result<(), PauseError>` | none (view) | — | Typed guard; the 5 consumer contracts have **not** migrated to it (documented as deliberate in #711) |
 | `require_not_paused` | `pause::require_not_paused(env: &Env)` | none (view) | — | Aborts with the `PauseError` `Display` string; kept for the existing bare-statement call sites |
 | `pause` | `pause::pause(env: &Env, admin: &Address)` | `admin.require_auth()` | `contract_paused` | Also clears `RecoveryEta` to `0` — a fresh stop invalidates any armed lock |
-| `schedule_recovery` | `pause::schedule_recovery(env: &Env, admin: &Address, delay_ledgers: u32) -> Result<u32, PauseError>` | `admin.require_auth()` | `recovery_scheduled` | Requires the contract to be paused; bounds `delay` to `1..=MAX_RECOVERY_DELAY_LEDGERS`; returns the maturing ledger via `checked_add` |
+| `schedule_recovery` | `pause::schedule_recovery(env: &Env, admin: &Address, delay_ledgers: u32) -> Result<u32, PauseError>` | `admin.require_auth()` | `recovery_scheduled` | Requires a paused contract and an explicit delay of 1–120,960 ledgers. Zero is invalid. Returns the maturing ledger via `checked_add`. |
+| `schedule_default_recovery` | `pause::schedule_default_recovery(env: &Env, admin: &Address) -> Result<u32, PauseError>` | Same as `schedule_recovery` | `recovery_scheduled` | Opts into a 17,280-ledger delay by calling `schedule_recovery` with `DEFAULT_RECOVERY_DELAY_LEDGERS`. |
 | `cancel_recovery` | `pause::cancel_recovery(env: &Env, admin: &Address) -> Result<(), PauseError>` | `admin.require_auth()` | — | Disarms the lock; contract stays paused |
 | `try_unpause` | `pause::try_unpause(env: &Env, admin: &Address) -> Result<(), PauseError>` | `admin.require_auth()` | `recovery_completed` (only when a lock matured), `contract_unpaused` | Refuses with `RecoveryPending` while `ledger() < eta`; clears the lock then sets `Paused = false` |
 | `unpause` | `pause::unpause(env: &Env, admin: &Address)` | `admin.require_auth()` (via `try_unpause`) | `recovery_completed`, `contract_unpaused` | Signature frozen — cannot return `Result` without breaking the 5 consumers and failing `clippy -D warnings`; panics on `PauseError` |
@@ -4040,7 +4041,7 @@ There is no `#[contractimpl]` block, so no row below is an addressable contract 
 |---|---|---|---|
 | `contract_paused` | `(Symbol::new(env, "contract_paused"),)` | `ContractPausedEvent { admin }` | `pause::pause`; also `rollout::trigger_rollback` (same `Symbol::new` name and payload type) |
 | `contract_unpaused` | `(Symbol::new(env, "contract_unpaused"),)` | `ContractUnpausedEvent { admin }` | `pause::try_unpause` / `pause::unpause` |
-| `recovery_scheduled` | `(Symbol::new(env, "recovery_scheduled"),)` | `RecoveryScheduledEvent { admin, eta_ledger: u32, delay_ledgers: u32 }` | `pause::schedule_recovery` |
+| `recovery_scheduled` | `(Symbol::new(env, "recovery_scheduled"),)` | `RecoveryScheduledEvent { admin, eta_ledger: u32, delay_ledgers: u32 }` | `pause::schedule_recovery` (also called by `pause::schedule_default_recovery`) |
 | `recovery_completed` | `(Symbol::new(env, "recovery_completed"),)` | `RecoveryCompletedEvent { admin, eta_ledger: u32 }` | `pause::try_unpause` / `pause::unpause`, only when a lock actually matured |
 | `upgraded` | `(symbol_short!("upgraded"),)` | `(prev: Option<ContractVersion>, version: ContractVersion, ledger: u32)` | `upgrade::record_upgrade` |
 | `mig_need` | `(symbol_short!("mig_need"),)` | `(from_version, to_version)` | `upgrade::signal_migration_needed` |
@@ -4063,8 +4064,8 @@ There is no `#[contractimpl]` block, so no row below is an addressable contract 
 | `ContractPaused` | 1 | The contract is paused and the operation is not permitted. |
 | `RecoveryPending` | 2 | A recovery is scheduled but `env.ledger().sequence() < eta`; the time-lock holds |
 | `RecoveryNotScheduled` | 3 | `cancel_recovery` called while `recovery_eta(env)` is `None` |
-| `InvalidRecoveryDelay` | 4 | `delay_ledgers == 0`; above `MAX_RECOVERY_DELAY_LEDGERS` (120,960). |
-| `NotPaused` | 5 | `schedule_recovery` called while the contract is not paused |
+| `InvalidRecoveryDelay` | 4 | Zero delay, delay above `MAX_RECOVERY_DELAY_LEDGERS` (120,960), or overflow computing the maturing ledger. |
+| `NotPaused` | 5 | Either recovery scheduler is called while the contract is not paused. |
 
 ##### `ContractPaused`
 - **Code:** `1`

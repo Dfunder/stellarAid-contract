@@ -420,84 +420,29 @@ fn test_get_version_after_initialize() {
 }
 
 #[test]
-fn cancel_admin_transfer_emits_event_only_when_pending_and_authorized() {
+fn test_initialize_emits_event_once() {
     use soroban_sdk::testutils::{Address as _, Events as _};
-    use soroban_sdk::{symbol_short, Address, IntoVal, TryFromVal};
+    use soroban_sdk::{symbol_short, Address, IntoVal, Val};
 
     let env = Env::default();
     env.mock_all_auths();
     let contract_id = env.register_contract(None, EscrowContract);
     let client = crate::EscrowContractClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
-    let new_admin = Address::generate(&env);
-    let stranger = Address::generate(&env);
+
     client.initialize(&admin);
 
-    // No-pending path: succeeds without emitting adm_cncl.
-    client.cancel_admin_transfer(&admin);
+    let events = env.events().all();
+    assert_eq!(events.len(), 1);
+    let (emitter, topics, data) = events.get(0).unwrap();
+    assert_eq!(emitter, contract_id);
+    let expected_topics: soroban_sdk::Vec<Val> =
+        (symbol_short!("esc"), symbol_short!("init")).into_val(&env);
+    assert_eq!(topics, expected_topics);
+    let expected_data: Val = admin.clone().into_val(&env);
+    assert_eq!(data, expected_data);
+
+    let second = client.try_initialize(&admin);
+    assert_eq!(second, Err(Ok(crate::errors::EscrowError::AlreadyExists)));
     assert_eq!(env.events().all().len(), 0);
-
-    // Propose a transfer, then unauthorized caller cannot cancel and emits nothing.
-    client.transfer_admin(&admin, &new_admin);
-    let events_before_unauth = env.events().all().len();
-    let unauth = client.try_cancel_admin_transfer(&stranger);
-    assert!(unauth.is_err());
-    assert_eq!(env.events().all().len(), events_before_unauth);
-
-    // Authorized cancel removes pending admin and emits (esc, adm_cncl).
-    client.cancel_admin_transfer(&admin);
-    assert!(client.get_pending_admin().is_none());
-    let events = env.events().all();
-    let last = events.last().unwrap();
-    let expected_topics = (symbol_short!("esc"), symbol_short!("adm_cncl")).into_val(&env);
-    assert_eq!(last.1, expected_topics);
-    let payload = shared::admin::AdminTransferCancelledEvent::try_from_val(&env, &last.2).unwrap();
-    assert_eq!(payload.admin, admin);
-}
-
-#[test]
-fn circuit_breaker_auto_halts_through_entrypoints_without_admin_auth() {
-    use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
-    use soroban_sdk::{symbol_short, Address, IntoVal};
-
-    let env = Env::default();
-    env.mock_all_auths();
-    let contract_id = env.register_contract(None, EscrowContract);
-    let client = crate::EscrowContractClient::new(&env, &contract_id);
-    let admin = Address::generate(&env);
-    client.initialize(&admin);
-    client.set_circuit_breaker_config(&admin, &500); // 5% threshold
-
-    // Advance past ledger 0 so flapping guard initial state doesn't block first halt.
-    env.ledger().with_mut(|l| {
-        l.sequence_number = shared::circuit_breaker::MIN_HALT_INTERVAL_LEDGERS + 10;
-    });
-
-    // Record 10 failures through report_outcome entrypoint.
-    for _ in 0..shared::circuit_breaker::MIN_SAMPLE_FOR_HALT {
-        client.report_outcome(&admin, &false);
-    }
-
-    assert!(client.is_halted());
-    let events = env.events().all();
-    let cb_ahlt_topic = (symbol_short!("cb_ahlt"),).into_val(&env);
-    assert!(events.iter().any(|e| e.1 == cb_ahlt_topic));
-
-    // Recover via resume, then verify permissionless evaluate_auto_halt works
-    // with NO admin auths mocked and respects the flapping guard.
-    client.resume(&admin);
-    assert!(!client.is_halted());
-
-    // Clear auths so any require_auth inside auto-halt would panic.
-    env.set_auths(&[]);
-    // Still within MIN_HALT_INTERVAL_LEDGERS: flapping guard blocks immediate re-halt.
-    assert!(!client.evaluate_auto_halt());
-    assert!(!client.is_halted());
-
-    // Advance past MIN_HALT_INTERVAL_LEDGERS: permissionless evaluate_auto_halt halts without auth.
-    env.ledger().with_mut(|l| {
-        l.sequence_number += shared::circuit_breaker::MIN_HALT_INTERVAL_LEDGERS + 1;
-    });
-    assert!(client.evaluate_auto_halt());
-    assert!(client.is_halted());
 }

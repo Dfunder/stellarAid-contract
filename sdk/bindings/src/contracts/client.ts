@@ -102,9 +102,13 @@ async function fetchAccountSequence(horizonUrl: string, address: string): Promis
  */
 export function toScVal(value: unknown): ReturnType<typeof nativeToScVal> {
   if (value !== null && typeof value === "object" && "type" in value && value.type === "i128") {
-    return nativeToScVal((value as unknown as { value: bigint | string }).value, {
-      type: "i128",
-    });
+    const raw = (value as unknown as { value: unknown }).value;
+    // #1106: a JS number silently loses precision above 2^53, so i128 only
+    // accepts a bigint or a decimal string.
+    if (typeof raw !== "bigint" && typeof raw !== "string") {
+      throw new TypeError("toScVal: i128 value must be a bigint or a decimal string, not a number");
+    }
+    return nativeToScVal(raw, { type: "i128" });
   }
   return nativeToScVal(value);
 }
@@ -136,12 +140,83 @@ export class ContractClient {
     return this.config.source;
   }
 
+  /** Default transaction time-to-live: transactions expire 5 minutes after
+   *  the current ledger unless overridden. */
+  private static readonly DEFAULT_TTL_SECONDS = 300;
+
+  /** Fee buffer added on top of the simulated fee so a small increase in
+   *  resource cost between simulation and submission does not fail. */
+  private static readonly FEE_BUFFER_STROOPS = 100;
+
+  /** Default fee (stroops) used when a simulation is unavailable. */
+  private static readonly DEFAULT_FEE_STROOPS = 100_000;
+
+  /** Build an unsigned invoke envelope used for simulation only. */
+  private async buildUnsignedInvocation(
+    method: string,
+    args: unknown[],
+    sequence: number,
+  ): Promise<string> {
+    const account = new Account(this.config.source, String(sequence + 1));
+    const operation = Operation.invokeContractFunction({
+      contract: this.config.contractId,
+      function: method,
+      args: args.map((arg) => toScVal(arg)),
+    });
+    const transaction = new TransactionBuilder(account, {
+      fee: String(ContractClient.DEFAULT_FEE_STROOPS),
+      networkPassphrase: this.config.network.networkPassphrase,
+    })
+      .addOperation(operation)
+      // Simulation does not enforce timebounds; keep it open-ended.
+      .setTimeout(0)
+      .build();
+
+    return transaction.toXDR();
+  }
+
+  /** Build the submission envelope: derive the fee from the simulation and
+   *  apply explicit timebounds (default now + DEFAULT_TTL_SECONDS). */
+  private async buildInvocation(
+    method: string,
+    args: unknown[],
+    sequence: number,
+    options: {
+      fee?: string;
+      minTime?: number;
+      maxTime?: number;
+    } = {},
+  ): Promise<string> {
+    const account = new Account(this.config.source, String(sequence + 1));
+    const operation = Operation.invokeContractFunction({
+      contract: this.config.contractId,
+      function: method,
+      args: args.map((arg) => toScVal(arg)),
+    });
+    const fee =
+      options.fee ?? String(ContractClient.DEFAULT_FEE_STROOPS);
+    const maxTime =
+      options.maxTime ??
+      Math.floor(Date.now() / 1000) + ContractClient.DEFAULT_TTL_SECONDS;
+    const transaction = new TransactionBuilder(account, {
+      fee,
+      networkPassphrase: this.config.network.networkPassphrase,
+    })
+      .addOperation(operation)
+      // Explicit timebounds so the transaction cannot sit in limbo forever:
+      // it becomes valid at minTime (default now) and expires at maxTime.
+      .setTimebounds({ minTime: options.minTime ?? 0, maxTime })
+      .build();
+
+    return transaction.toXDR();
+  }
+
   /** Simulate a call, returning the decoded return value, events and cost. */
   async simulate(method: string, args: unknown[]): Promise<Simulation> {
     // Fetch the source once per call so a simulated sequence does not fight a
     // concurrent submission that already bumped it.
     const sequence = await fetchAccountSequence(this.config.network.horizonUrl, this.config.source);
-    const envelopeXdr = await this.buildInvocation(method, args, sequence);
+    const envelopeXdr = await this.buildUnsignedInvocation(method, args, sequence);
     const raw = (await this.rpc.simulateTransaction(envelopeXdr)) as {
       error?: string;
       results?: Array<{ SvalueDecoration?: unknown; _ValueDecoration?: unknown }>;
@@ -164,7 +239,20 @@ export class ContractClient {
   /** Build + simulate + sign (through the wallet adapter) + submit + poll. */
   async send(method: string, args: unknown[]): Promise<InvocationResult<unknown>> {
     const sequence = await fetchAccountSequence(this.config.network.horizonUrl, this.config.source);
-    const unsigned = await this.buildInvocation(method, args, sequence);
+
+    // Simulate first so the fee reflects the actual on-chain cost (sim fee +
+    // a small buffer), as the Rust SDK examples do. Never submit with the
+    // hardcoded 100_000 stroop fee regardless of network base fee changes.
+    const simulation = await this.simulate(method, args);
+    const simulatedFee = simulation.minResourceFee ?? 0;
+    const fee = String(
+      Math.max(simulatedFee + ContractClient.FEE_BUFFER_STROOPS, ContractClient.DEFAULT_FEE_STROOPS),
+    );
+
+    const unsigned = await this.buildInvocation(method, args, sequence, {
+      fee,
+      maxTime: Math.floor(Date.now() / 1000) + ContractClient.DEFAULT_TTL_SECONDS,
+    });
     const signed = await this.config.wallet.sign(unsigned);
     const { hash } = await this.rpc.sendTransaction(signed);
     // Poll to a terminal state before returning, like the worker's request

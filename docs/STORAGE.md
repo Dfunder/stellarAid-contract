@@ -1214,7 +1214,7 @@ The `admin` module (#983) is a fifth key enum: `AdminKey` holds only the *pendin
 
 | Constant | Ledgers | Approx. duration | Applies to |
 |---|---|---|---|
-| `DEFAULT_RECOVERY_DELAY_LEDGERS` | 17,280 | ~24 h (source comment: "~24 h at 5 s/ledger") | Suggested `schedule_recovery` delay; never used as a default inside the crate — the caller passes the delay |
+| `DEFAULT_RECOVERY_DELAY_LEDGERS` | 17,280 | ~24 h at 5 s/ledger | Applied only when callers opt in via `pause::schedule_default_recovery`; `schedule_recovery` still requires an explicit nonzero delay. |
 | `MAX_RECOVERY_DELAY_LEDGERS` | 120,960 | ~7 days (source comment: "~7 days at 5 s/ledger") | Hard upper bound a `schedule_recovery` caller may arm; `0` is also rejected |
 | `DEFAULT_STALL_LEDGERS` | 17,280 | ~1 day (source comment: "~1 day at 5s/ledger") | Inactivity window before `is_stalled` raises an anomaly; seeds `AlertConfig::stall_ledgers` |
 | `DEFAULT_ALERT_COOLDOWN_LEDGERS` | 60 | ~5 min | Minimum gap between successive `hlth_alrt` events; seeds `AlertConfig::alert_cooldown_ledgers` |

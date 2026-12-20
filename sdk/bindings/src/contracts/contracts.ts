@@ -28,20 +28,32 @@ export class EscrowClient {
     return new EscrowClient(await ContractClient.for(config));
   }
 
-  simulateCreateEscrow(commissionId: string, client: ScAddress, artist: ScAddress, amount: number): Promise<Simulation> {
-    return this.client.simulate("create_escrow", [commissionId, client, artist, { type: "i128", value: amount }]);
+  simulateCreateEscrow(
+    commissionId: string,
+    client: ScAddress,
+    artist: ScAddress,
+    amount: number,
+    configContract: ScAddress,
+  ): Promise<Simulation> {
+    return this.client.simulate("create_escrow", [
+      commissionId,
+      client,
+      artist,
+      { type: "i128", value: amount },
+      configContract,
+    ]);
   }
 
   simulateOpenDispute(commissionId: string, by: ScAddress): Promise<Simulation> {
     return this.client.simulate("open_dispute", [commissionId, by]);
   }
 
-  simulateRelease(commissionId: string, caller: ScAddress): Promise<Simulation> {
-    return this.client.simulate("release_payment", [commissionId, caller]);
+  simulateRelease(commissionId: string, configContract: ScAddress): Promise<Simulation> {
+    return this.client.simulate("release_payment", [commissionId, configContract]);
   }
 
-  simulateRefund(commissionId: string, caller: ScAddress): Promise<Simulation> {
-    return this.client.simulate("refund_client", [commissionId, caller]);
+  simulateRefund(commissionId: string, configContract: ScAddress): Promise<Simulation> {
+    return this.client.simulate("refund_client", [commissionId, configContract]);
   }
 
   /** Read-only: fetch an escrow record. */
@@ -69,7 +81,7 @@ export class CommissionClient {
     return new CommissionClient(await ContractClient.for(config));
   }
 
-  simulateCreateAgreement(commissionId: string, client: ScAddress, artist: ScAddress, title: string, budgetUsdc: number, deadlineLedger: number): Promise<Simulation> {
+  simulateCreateAgreement(commissionId: string, client: ScAddress, artist: ScAddress, title: string, budgetUsdc: bigint | string, deadlineLedger: number): Promise<Simulation> {
     return this.client.simulate("create_agreement", [
       commissionId,
       client,
@@ -113,7 +125,7 @@ export class DisputeClient {
     return this.client.simulate("open_dispute", [commissionId, openedBy]);
   }
 
-  simulateResolve(commissionId: string, clientAmount: number, artistAmount: number): Promise<Simulation> {
+  simulateResolve(commissionId: string, clientAmount: bigint | string, artistAmount: bigint | string): Promise<Simulation> {
     return this.client.simulate("resolve_dispute", [
       commissionId,
       { type: "i128", value: clientAmount },
@@ -143,11 +155,11 @@ export class CampaignClient {
     return new CampaignClient(await ContractClient.for(config));
   }
 
-  simulateCreateCampaign(organizer: ScAddress, title: string, goal: number, deadlineLedger: number): Promise<Simulation> {
+  simulateCreateCampaign(organizer: ScAddress, title: string, goal: bigint | string, deadlineLedger: number): Promise<Simulation> {
     return this.client.simulate("create_campaign", [organizer, title, { type: "i128", value: goal }, deadlineLedger]);
   }
 
-  simulateDonate(donor: ScAddress, campaignId: string, amount: number, anonymous: boolean): Promise<Simulation> {
+  simulateDonate(donor: ScAddress, campaignId: string, amount: bigint | string, anonymous: boolean): Promise<Simulation> {
     return this.client.simulate("donate", [donor, campaignId, { type: "i128", value: amount }, undefined, anonymous]);
   }
 

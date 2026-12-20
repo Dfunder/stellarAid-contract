@@ -418,3 +418,32 @@ fn test_get_version_after_initialize() {
     let meta = client.get_version_metadata();
     assert_eq!(meta.storage_schema, 1);
 }
+
+#[test]
+fn initialize_requires_the_admin_signature() {
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Address;
+
+    // No `mock_all_auths`: a bootstrap attempt without the admin's signature
+    // must fail before any storage is written (issue #1123).
+    let env = Env::default();
+    let contract_id = env.register_contract(None, EscrowContract);
+    let client = crate::EscrowContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    assert!(client.try_initialize(&admin).is_err());
+}
+
+#[test]
+fn initialize_rejects_a_second_bootstrap() {
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::Address;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, EscrowContract);
+    let client = crate::EscrowContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let err = client.try_initialize(&admin).err().unwrap().unwrap();
+    assert_eq!(err, EscrowError::AlreadyExists);
+}

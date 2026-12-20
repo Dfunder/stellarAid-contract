@@ -125,6 +125,17 @@ fn double_initialize_is_rejected() {
 }
 
 #[test]
+fn initialize_requires_the_admin_signature() {
+    // No `mock_all_auths`: a bootstrap attempt without the admin's signature
+    // must fail before any storage is written (issue #1123).
+    let env = Env::default();
+    let contract_id = env.register_contract(None, MultiSigContract);
+    let client = MultiSigContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    assert!(client.try_initialize(&admin).is_err());
+}
+
+#[test]
 fn a_three_of_five_scheme_is_accepted() {
     let f = setup();
     let five = f.signers_of(5);

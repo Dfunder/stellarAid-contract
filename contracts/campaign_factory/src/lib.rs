@@ -84,11 +84,12 @@ pub struct CampaignFactory;
 #[contractimpl]
 impl CampaignFactory {
     pub fn initialize(env: Env, admin: Address) -> Result<(), CampaignFactoryError> {
-        if env.storage().instance().has(&DataKey::Initialized) {
-            return Err(CampaignFactoryError::AlreadyInitialized);
-        }
-
         admin.require_auth();
+        shared::initialization::ensure_not_initialized(
+            &env,
+            &DataKey::Initialized,
+            CampaignFactoryError::AlreadyInitialized,
+        )?;
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Initialized, &true);
         env.storage()

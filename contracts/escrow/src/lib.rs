@@ -125,6 +125,8 @@ impl EscrowContract {
         }
         env.storage().instance().set(&PauseKey::Admin, &admin);
         env.storage().instance().set(&PauseKey::Paused, &false);
+        env.events()
+            .publish((symbol_short!("esc"), symbol_short!("init")), admin);
         Ok(())
     }
 

@@ -99,6 +99,11 @@ env.events().publish(
 
 Emitted by `contracts/escrow` during payment custody lifecycle.
 
+#### `esc` / `init`
+* **Trigger:** `initialize`
+* **Condition:** First-time initialization of the escrow admin and pause state. Not emitted on subsequent calls that return `AlreadyExists`.
+* **Payload:** `admin: Address`
+
 #### `escrow` / `created`
 * **Trigger:** `create_escrow`
 * **Condition:** Successful lock of client token funds into escrow storage.

@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+# Quarantined, non-workspace-member crate. Keep it standalone so it cannot
+# collide with the canonical root `wallet_sign_timeout` workspace member.
+[workspace]
+
 [package.metadata.stellar-aid]
 versioning = "semver"
 storage-schema = 1
@@ -13,7 +17,7 @@ min-compatible = "0.1.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-soroban-sdk = { workspace = true }
+soroban-sdk = "21.0.0"
 
 [dev-dependencies]
-soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-sdk = { version = "21.0.0", features = ["testutils"] }

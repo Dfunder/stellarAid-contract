@@ -55,14 +55,19 @@ enum PauseKey {
     PendingAdmin,
 }
 
-/// Require the escrow contract is not paused.
-fn require_not_paused(env: &Env) -> Result<(), EscrowError> {
-    let paused: bool = env
+/// Single pause view (#1103): escrow flag OR the shared kill switch (halt / rollback).
+fn escrow_paused(env: &Env) -> bool {
+    let local: bool = env
         .storage()
         .instance()
         .get(&PauseKey::Paused)
         .unwrap_or(false);
-    if paused {
+    local || shared::pause::is_paused(env)
+}
+
+/// Require the escrow contract is not paused.
+fn require_not_paused(env: &Env) -> Result<(), EscrowError> {
+    if escrow_paused(env) {
         Err(EscrowError::ContractPaused)
     } else {
         Ok(())
@@ -164,10 +169,7 @@ impl EscrowContract {
 
     /// Returns `true` when the contract is currently paused.
     pub fn is_paused(env: Env) -> bool {
-        env.storage()
-            .instance()
-            .get(&PauseKey::Paused)
-            .unwrap_or(false)
+        escrow_paused(&env)
     }
 
     // ── Admin key rotation (closes #635) ─────────────────────────────────────
@@ -490,6 +492,42 @@ impl EscrowContract {
             (commission_id, expiry_ledger),
         );
         Ok(())
+    }
+
+    /// Admin-only recovery for an `Expired` escrow (#1104): refunds the client the
+    /// unreleased remainder and marks it `Refunded`; artist releases are untouched.
+    pub fn recover_expired(
+        env: Env,
+        admin: Address,
+        commission_id: Bytes,
+        config_contract: Address,
+    ) -> Result<i128, EscrowError> {
+        admin.require_auth();
+        let stored: Option<Address> = env.storage().instance().get(&PauseKey::Admin);
+        if stored != Some(admin.clone()) {
+            return Err(EscrowError::Unauthorized);
+        }
+        let mut r = get_escrow(&env, &commission_id);
+        if r.status != CommissionStatus::Expired {
+            return Err(EscrowError::InvalidStatus);
+        }
+        let remainder = r.amount - r.released_amount;
+        let usdc: Address = env.invoke_contract(
+            &config_contract,
+            &symbol_short!("get_usdc"),
+            soroban_sdk::vec![&env],
+        );
+        storage::with_reentrancy_guard(&env, || {
+            r.status = CommissionStatus::Refunded;
+            save_escrow(&env, &r);
+            let this = env.current_contract_address();
+            token::Client::new(&env, &usdc).transfer(&this, &r.client, &remainder);
+            env.events().publish(
+                (symbol_short!("escrow"), symbol_short!("recovered")),
+                (commission_id.clone(), admin.clone(), remainder),
+            );
+            Ok(remainder)
+        })
     }
 
     /// Closes #482 (CEI), #486 (events), #586 (dispute-period TTL extension).

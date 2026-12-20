@@ -46,11 +46,9 @@ pub enum DataKey {
 pub fn escrow_exists(env: &Env, id: &Bytes) -> bool {
     persistent::has(env, &DataKey::Escrow(id.clone()))
 }
-
-pub fn get_escrow(env: &Env, id: &Bytes) -> EscrowRecord {
-    persistent::get(env, &DataKey::Escrow(id.clone())).unwrap()
+pub fn get_escrow(env: &Env, id: &Bytes) -> Result<EscrowRecord, EscrowError> {
+    persistent::require(env, &DataKey::Escrow(id.clone()), EscrowError::NotFound)
 }
-
 pub fn save_escrow(env: &Env, r: &EscrowRecord) {
     persistent::set(env, &DataKey::Escrow(r.commission_id.clone()), r);
 }
@@ -75,15 +73,18 @@ pub fn atomic_marker_exists(env: &Env, id: &Bytes) -> bool {
 ///
 /// Does **not** extend the TTL; callers that want the read to keep the sequence
 /// alive use [`extend_atomic_marker_ttl`] (or [`get_atomic_marker_refreshed`]).
-pub fn get_atomic_marker(env: &Env, id: &Bytes) -> AtomicCommitMarker {
-    persistent::get(env, &DataKey::AtomicCommit(id.clone())).unwrap()
+pub fn get_atomic_marker(env: &Env, id: &Bytes) -> Result<AtomicCommitMarker, EscrowError> {
+    persistent::require(env, &DataKey::AtomicCommit(id.clone()), EscrowError::NotFound)
 }
 
 /// Load a commit marker and renew its TTL in the same access (#988).
-pub fn get_atomic_marker_refreshed(env: &Env, id: &Bytes) -> AtomicCommitMarker {
-    let marker = get_atomic_marker(env, id);
+pub fn get_atomic_marker_refreshed(
+    env: &Env,
+    id: &Bytes,
+) -> Result<AtomicCommitMarker, EscrowError> {
+    let marker = get_atomic_marker(env, id)?;
     extend_atomic_marker_ttl(env, id);
-    marker
+    Ok(marker)
 }
 
 /// Renew the commit marker's TTL (#988).

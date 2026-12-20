@@ -17,9 +17,11 @@
 //! [`unpause`] then *refuses* to run before that ledger. The chosen flow is:
 //!
 //! 1. `pause(&env, &admin)` - stop the contract.
-//! 2. `schedule_recovery(&env, &admin, delay_ledgers)` - declare the intent to
-//!    resume. Returns the ledger at which recovery matures and emits
-//!    `recovery_scheduled`. Further pauses clear the pending lock.
+//! 2. Call [`schedule_default_recovery`] to opt into the standard delay, or
+//!    [`schedule_recovery`] with an explicit delay from `1` through
+//!    [`MAX_RECOVERY_DELAY_LEDGERS`]. Zero is invalid, not a request for the
+//!    default. Both return the maturing ledger and emit `recovery_scheduled`.
+//!    Further pauses clear the pending lock.
 //! 3. Wait for the lock to mature. Monitors can watch `recovery_eta`.
 //! 4. `unpause(&env, &admin)` (or [`try_unpause`]) resumes and emits both
 //!    `recovery_completed` and the original `contract_unpaused`.
@@ -51,7 +53,7 @@
 
 use soroban_sdk::{contracterror, contracttype, symbol_short, Address, Env, Symbol};
 
-/// Default time-lock for recovering from a pause: ~24 h at 5 s/ledger.
+/// Time-lock used by [`schedule_default_recovery`]: ~24 h at 5 s/ledger.
 pub const DEFAULT_RECOVERY_DELAY_LEDGERS: u32 = 17_280;
 /// Longest time-lock an admin may arm: ~7 days at 5 s/ledger. A longer pause
 /// is an incident response, not a recovery, and should be handled by
@@ -73,7 +75,8 @@ pub enum PauseError {
     RecoveryPending = 2,
     /// No recovery is scheduled, so there is nothing to cancel.
     RecoveryNotScheduled = 3,
-    /// The requested delay is zero or beyond [`MAX_RECOVERY_DELAY_LEDGERS`].
+    /// The delay is zero, exceeds [`MAX_RECOVERY_DELAY_LEDGERS`], or would
+    /// overflow the maturing ledger.
     InvalidRecoveryDelay = 4,
     /// The contract is not paused, so it cannot be recovered from.
     NotPaused = 5,
@@ -127,7 +130,7 @@ pub struct ContractUnpausedEvent {
     pub admin: Address,
 }
 
-/// Emitted when [`schedule_recovery`] arms the time-lock (#711).
+/// Emitted when either recovery scheduler arms the time-lock (#711).
 #[derive(Clone)]
 #[contracttype]
 pub struct RecoveryScheduledEvent {
@@ -217,9 +220,10 @@ pub fn pause(env: &Env, admin: &Address) {
 
 /// Arm a time-locked recovery and return the ledger at which it matures.
 ///
-/// Must be called while the contract is paused. `delay_ledgers` is bounded to
-/// `1..=MAX_RECOVERY_DELAY_LEDGERS` so that a zero delay cannot be used to
-/// dress an instant unpause up as a scheduled one (#711).
+/// Requires the admin's authorization and a paused contract. The explicit
+/// `delay_ledgers` must be in `1..=MAX_RECOVERY_DELAY_LEDGERS`; zero returns
+/// [`PauseError::InvalidRecoveryDelay`], as does overflow when computing the
+/// maturing ledger. Use [`schedule_default_recovery`] for the standard delay.
 pub fn schedule_recovery(
     env: &Env,
     admin: &Address,
@@ -249,6 +253,14 @@ pub fn schedule_recovery(
         },
     );
     Ok(eta)
+}
+
+/// Arm a recovery using [`DEFAULT_RECOVERY_DELAY_LEDGERS`].
+///
+/// Delegates to [`schedule_recovery`], with the same authorization, validation,
+/// storage update, and `recovery_scheduled` event.
+pub fn schedule_default_recovery(env: &Env, admin: &Address) -> Result<u32, PauseError> {
+    schedule_recovery(env, admin, DEFAULT_RECOVERY_DELAY_LEDGERS)
 }
 
 /// Disarm a pending recovery without resuming the contract. Lets an admin undo
@@ -313,7 +325,78 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use soroban_sdk::testutils::{Address as _, Ledger as _};
+    use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
+    use soroban_sdk::{contract, contractimpl, IntoVal, TryFromVal};
+
+    #[contract]
+    struct RecoveryHost;
+
+    #[contractimpl]
+    impl RecoveryHost {
+        pub fn pause(env: Env, admin: Address) {
+            pause(&env, &admin);
+        }
+
+        pub fn schedule_default(env: Env, admin: Address) -> Result<u32, PauseError> {
+            schedule_default_recovery(&env, &admin)
+        }
+
+        pub fn schedule_explicit(
+            env: Env,
+            admin: Address,
+            delay_ledgers: u32,
+        ) -> Result<u32, PauseError> {
+            schedule_recovery(&env, &admin, delay_ledgers)
+        }
+    }
+
+    #[test]
+    fn default_recovery_uses_the_standard_delay_and_emits_the_schedule() {
+        let env = Env::default();
+        let id = env.register_contract(None, RecoveryHost);
+        let admin = Address::generate(&env);
+        env.ledger().with_mut(|l| l.sequence_number = 10);
+        let client = RecoveryHostClient::new(&env, &id);
+
+        assert_eq!(
+            client.mock_all_auths().try_schedule_default(&admin),
+            Err(Ok(PauseError::NotPaused))
+        );
+        client.mock_all_auths().pause(&admin);
+
+        let eta = client.mock_all_auths().schedule_default(&admin);
+        assert_eq!(eta, 10 + DEFAULT_RECOVERY_DELAY_LEDGERS);
+        env.as_contract(&id, || {
+            assert!(is_paused(&env));
+            assert_eq!(recovery_eta(&env), Some(eta));
+        });
+
+        let (emitter, topics, data) = env.events().all().last().unwrap();
+        assert_eq!(emitter, id);
+        assert_eq!(
+            topics,
+            (Symbol::new(&env, "recovery_scheduled"),).into_val(&env)
+        );
+        let event = RecoveryScheduledEvent::try_from_val(&env, &data).unwrap();
+        assert_eq!(event.admin, admin);
+        assert_eq!(event.eta_ledger, eta);
+        assert_eq!(event.delay_ledgers, DEFAULT_RECOVERY_DELAY_LEDGERS);
+    }
+
+    #[test]
+    fn default_recovery_requires_admin_authorization() {
+        let env = Env::default();
+        let id = env.register_contract(None, RecoveryHost);
+        let admin = Address::generate(&env);
+        let client = RecoveryHostClient::new(&env, &id);
+        client.mock_all_auths().pause(&admin);
+
+        assert!(matches!(client.try_schedule_default(&admin), Err(Err(_))));
+        env.as_contract(&id, || {
+            assert!(is_paused(&env));
+            assert_eq!(recovery_eta(&env), None);
+        });
+    }
 
     fn setup() -> (Env, Address) {
         let env = Env::default();
@@ -393,17 +476,30 @@ mod tests {
     }
 
     #[test]
-    fn invalid_recovery_delays_are_rejected() {
-        let (env, admin) = setup();
-        pause(&env, &admin);
+    fn explicit_recovery_respects_delay_bounds() {
+        let env = Env::default();
+        let id = env.register_contract(None, RecoveryHost);
+        let admin = Address::generate(&env);
+        env.ledger().with_mut(|l| l.sequence_number = 10);
+        let client = RecoveryHostClient::new(&env, &id);
+        client.mock_all_auths().pause(&admin);
+
         assert_eq!(
-            schedule_recovery(&env, &admin, 0),
-            Err(PauseError::InvalidRecoveryDelay)
+            client.mock_all_auths().try_schedule_explicit(&admin, &0),
+            Err(Ok(PauseError::InvalidRecoveryDelay))
         );
         assert_eq!(
-            schedule_recovery(&env, &admin, MAX_RECOVERY_DELAY_LEDGERS + 1),
-            Err(PauseError::InvalidRecoveryDelay)
+            client
+                .mock_all_auths()
+                .try_schedule_explicit(&admin, &(MAX_RECOVERY_DELAY_LEDGERS + 1)),
+            Err(Ok(PauseError::InvalidRecoveryDelay))
         );
-        assert_eq!(recovery_eta(&env), None);
+        assert_eq!(env.as_contract(&id, || recovery_eta(&env)), None);
+
+        let eta = client
+            .mock_all_auths()
+            .schedule_explicit(&admin, &MAX_RECOVERY_DELAY_LEDGERS);
+        assert_eq!(eta, 10 + MAX_RECOVERY_DELAY_LEDGERS);
+        assert_eq!(env.as_contract(&id, || recovery_eta(&env)), Some(eta));
     }
 }

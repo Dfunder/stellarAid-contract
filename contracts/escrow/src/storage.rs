@@ -156,7 +156,11 @@ pub const DEFAULT_DISPUTE_TTL_LEDGERS: u32 = shared::dispute::DEFAULT_DISPUTE_TT
 
 /// Returns the configured dispute-period TTL, falling back to the default.
 pub fn get_dispute_ttl_ledgers(env: &Env) -> u32 {
-    instance::get_or(env, &DataKey::DisputeTtlLedgers, DEFAULT_DISPUTE_TTL_LEDGERS)
+    instance::get_or(
+        env,
+        &DataKey::DisputeTtlLedgers,
+        DEFAULT_DISPUTE_TTL_LEDGERS,
+    )
 }
 
 /// Persists the dispute-period TTL.

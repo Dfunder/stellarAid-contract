@@ -173,5 +173,9 @@ ignore = [
     "RUSTSEC-2026-0387",
     # chrono is unmaintained; host dependency
     "RUSTSEC-2026-0543",
+    # Host/test-VM transitive advisories (not in wasm32-unknown-unknown contract graph)
+    "RUSTSEC-2026-0620",
+    "RUSTSEC-2026-0650",
+    "RUSTSEC-2026-0659",
 ]
 

@@ -101,7 +101,9 @@ impl core::fmt::Display for RolloutError {
             ),
             Self::InvalidFlagCap => write!(f, "feature-flag cap must be between 1 and the ceiling"),
             Self::InvalidCanaryBps => write!(f, "canary_bps exceeds 10000"),
-            Self::InvalidRollbackTrigger => write!(f, "rollback trigger must be between 1 and 10000 bps"),
+            Self::InvalidRollbackTrigger => {
+                write!(f, "rollback trigger must be between 1 and 10000 bps")
+            }
         }
     }
 }

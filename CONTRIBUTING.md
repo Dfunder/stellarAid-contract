@@ -12,7 +12,7 @@ make check
 does **not** modify the working tree:
 
 - `make fmt-check` — `cargo fmt --all -- --check`
-- `make lint` — `cargo clippy --workspace --all-targets -- -D warnings`
+- `make lint` (alias: `make clippy`) — `cargo clippy --workspace --all-targets -- -D warnings`
 - `make test` — `cargo test --workspace --no-fail-fast`
 
 Use `make fmt` to apply formatting locally when needed.

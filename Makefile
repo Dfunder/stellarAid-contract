@@ -16,7 +16,7 @@ export RUST_TEST_THREADS := 1
 # CONTRIBUTING.md). Kept as a separate target so `check` stays non-mutating.
 CARGO_BUILD_FLAGS := build --workspace --target wasm32-unknown-unknown --release --locked
 
-.PHONY: check fmt fmt-check lint test build wasm-size deploy-testnet check-examples
+.PHONY: check fmt fmt-check lint clippy test build wasm-size deploy-testnet check-examples
 
 fmt:
 	$(CARGO) fmt --all
@@ -26,6 +26,9 @@ fmt-check:
 
 lint:
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
+
+# Alias for `lint`, named after the CI job (`clippy`).
+clippy: lint
 
 test:
 	$(CARGO) test --workspace --no-fail-fast

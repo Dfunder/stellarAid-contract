@@ -11,6 +11,9 @@ interface FreighterApi {
 }
 
 declare const window: Window & {
+  /** SDK v3 provider injection. */
+  freighterApi?: FreighterApi;
+  /** Legacy provider injection. */
   freighter?: FreighterApi;
 };
 
@@ -18,7 +21,10 @@ export class FreighterAdapter implements WalletAdapter {
   readonly name = "Freighter";
 
   isAvailable(): boolean {
-    return typeof window !== "undefined" && window.freighter !== undefined;
+    return (
+      typeof window !== "undefined" &&
+      (window.freighterApi !== undefined || window.freighter !== undefined)
+    );
   }
 
   async connect(): Promise<string> {
@@ -44,6 +50,6 @@ export class FreighterAdapter implements WalletAdapter {
     if (!this.isAvailable()) {
       throw new Error("Freighter extension is not installed or not available.");
     }
-    return window.freighter!;
+    return (window.freighterApi ?? window.freighter)!;
   }
 }

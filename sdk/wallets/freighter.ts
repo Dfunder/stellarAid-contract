@@ -5,6 +5,15 @@ import {
   signTransaction,
 } from "@stellar/freighter-api";
 
+declare global {
+  interface Window {
+    /** SDK v3 provider injection. */
+    freighterApi?: unknown;
+    /** Legacy provider injection, still used by older Freighter versions. */
+    freighter?: unknown;
+  }
+}
+
 export const FREIGHTER_DOWNLOAD_URL = "https://www.freighter.app/";
 
 export const NETWORK_PASSPHRASE = {
@@ -36,7 +45,13 @@ export class FreighterNotInstalledError extends Error {
  * by connectFreighter() and signTransactionWithFreighter().
  */
 export function isFreighterInstalled(): boolean {
-  return isBrowser && "freighter" in window;
+  if (!isBrowser) return false;
+
+  // SDK v3 injects `freighterApi`; older releases injected `freighter`.
+  // Both are objects when the extension is present, so accept either shape.
+  return [window.freighterApi, window.freighter].some(
+    (provider) => provider !== undefined && provider !== null && typeof provider === "object"
+  );
 }
 
 /**

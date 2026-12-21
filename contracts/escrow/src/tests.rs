@@ -422,7 +422,7 @@ fn test_get_version_after_initialize() {
 #[test]
 fn test_initialize_emits_event_once() {
     use soroban_sdk::testutils::{Address as _, Events as _};
-    use soroban_sdk::{symbol_short, Address, IntoVal, Val};
+    use soroban_sdk::{symbol_short, Address, IntoVal, TryFromVal, Val};
 
     let env = Env::default();
     env.mock_all_auths();
@@ -439,10 +439,11 @@ fn test_initialize_emits_event_once() {
     let expected_topics: soroban_sdk::Vec<Val> =
         (symbol_short!("esc"), symbol_short!("init")).into_val(&env);
     assert_eq!(topics, expected_topics);
-    let expected_data: Val = admin.clone().into_val(&env);
-    assert_eq!(data, expected_data);
+    let got_admin = Address::try_from_val(&env, &data).unwrap();
+    assert_eq!(got_admin, admin);
 
+    let events_before = env.events().all().len();
     let second = client.try_initialize(&admin);
     assert_eq!(second, Err(Ok(crate::errors::EscrowError::AlreadyExists)));
-    assert_eq!(env.events().all().len(), 0);
+    assert_eq!(env.events().all().len(), events_before);
 }

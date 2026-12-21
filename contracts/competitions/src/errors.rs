@@ -1,8 +1,9 @@
 //! Typed errors for the competitions contract.
 
-use soroban_sdk::{Error, StatusType};
+use soroban_sdk::contracterror;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum CompetitionError {
     NotFound = 1,
@@ -12,10 +13,5 @@ pub enum CompetitionError {
     ZeroReputation = 5,
     AlreadyVoted = 6,
     Unauthorized = 7,
-}
-
-impl From<CompetitionError> for Error {
-    fn from(error: CompetitionError) -> Self {
-        Error::from(StatusType::ContractError).with_code(error as u32)
-    }
+    EntrantLimitReached = 8,
 }

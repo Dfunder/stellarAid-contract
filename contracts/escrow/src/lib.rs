@@ -529,7 +529,7 @@ impl EscrowContract {
         if stored != Some(admin.clone()) {
             return Err(EscrowError::Unauthorized);
         }
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Expired {
             return Err(EscrowError::InvalidStatus);
         }
@@ -1074,9 +1074,24 @@ impl EscrowContract {
     pub fn health_check(env: Env) -> shared::health::HealthReport {
         shared::health::health_check(&env)
     }
-    pub fn set_alert_config(env: Env, admin: Address, config: shared::health::AlertConfig) {
+    pub fn set_alert_config(
+        env: Env,
+        admin: Address,
+        config: shared::health::AlertConfig,
+    ) -> Result<(), EscrowError> {
         admin.require_auth();
+        // Validate before delegating so bad input surfaces as a typed contract
+        // error instead of the shared setter's host panic (#1100).
+        if config.degraded_error_bps > 10_000
+            || config.unhealthy_error_bps > 10_000
+            || config.degraded_error_bps > config.unhealthy_error_bps
+            || config.stall_ledgers == 0
+            || config.alert_cooldown_ledgers == 0
+        {
+            return Err(EscrowError::InvalidAlertConfig);
+        }
         shared::health::set_alert_config(&env, config);
+        Ok(())
     }
     /// Record one invocation outcome sample (`ok = false` counts as an error).
     /// Feeds the circuit-breaker health counters and evaluates auto-halt on failure.
@@ -1117,9 +1132,19 @@ impl EscrowContract {
     pub fn get_rollout_state(env: Env) -> shared::rollout::RolloutState {
         shared::rollout::get_state(&env)
     }
-    pub fn set_rollback_trigger(env: Env, admin: Address, error_bps: u32) {
+    pub fn set_rollback_trigger(
+        env: Env,
+        admin: Address,
+        error_bps: u32,
+    ) -> Result<(), EscrowError> {
         admin.require_auth();
+        // Validate before delegating so bad input surfaces as a typed contract
+        // error instead of the shared setter's host panic (#1100).
+        if error_bps == 0 || error_bps > 10_000 {
+            return Err(EscrowError::InvalidRollbackTrigger);
+        }
         shared::rollout::set_rollback_trigger(&env, error_bps);
+        Ok(())
     }
     pub fn should_rollback(env: Env) -> bool {
         shared::rollout::should_rollback(&env)
@@ -1236,6 +1261,8 @@ mod integration_tests;
 mod invariant_tests;
 #[cfg(test)]
 mod refund_tests;
+#[cfg(test)]
+mod health_config_tests;
 #[cfg(test)]
 mod storage_edge_tests;
 #[cfg(test)]

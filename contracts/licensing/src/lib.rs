@@ -660,7 +660,7 @@ impl LicensingMarketplace {
             .persistent()
             .set(&DataKey::License(license_id), &record);
 
-        let dispute_id = Self::next_dispute_id(&env);
+        let dispute_id = Self::next_dispute_id(&env)?;
         let dispute = LicenseDispute {
             dispute_id,
             license_id,

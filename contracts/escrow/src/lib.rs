@@ -529,7 +529,7 @@ impl EscrowContract {
         if stored != Some(admin.clone()) {
             return Err(EscrowError::Unauthorized);
         }
-        let mut r = get_escrow(&env, &commission_id);
+        let mut r = get_escrow(&env, &commission_id)?;
         if r.status != CommissionStatus::Expired {
             return Err(EscrowError::InvalidStatus);
         }
@@ -938,8 +938,9 @@ impl EscrowContract {
     pub fn begin_atomic_commit(
         env: Env,
         commission_id: Bytes,
+        caller: Address,
     ) -> Result<AtomicCommitMarker, EscrowError> {
-        cross_contract::begin_atomic_commit(&env, &commission_id)
+        cross_contract::begin_atomic_commit(&env, &commission_id, caller)
     }
 
     /// Record one participant’s readiness confirmation.

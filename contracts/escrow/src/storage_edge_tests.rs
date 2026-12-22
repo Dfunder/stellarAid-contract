@@ -165,6 +165,7 @@ fn atomic_marker_missing_and_saved_paths() {
             state: AtomicCommitState::InProgress,
             participants: 2,
             confirmed: 0,
+            confirmed_by: soroban_sdk::Vec::new(env),
             created_ledger: env.ledger().sequence(),
             settled_ledger: None,
         };

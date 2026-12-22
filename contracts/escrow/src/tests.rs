@@ -440,7 +440,7 @@ fn test_initialize_emits_event_once() {
         (symbol_short!("esc"), symbol_short!("init")).into_val(&env);
     assert_eq!(topics, expected_topics);
     let expected_data: Val = admin.clone().into_val(&env);
-    assert_eq!(data, expected_data);
+    assert!(data.shallow_eq(&expected_data));
 
     let second = client.try_initialize(&admin);
     assert_eq!(second, Err(Ok(crate::errors::EscrowError::AlreadyExists)));

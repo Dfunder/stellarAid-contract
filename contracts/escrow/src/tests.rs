@@ -446,3 +446,50 @@ fn test_initialize_emits_event_once() {
     assert_eq!(second, Err(Ok(crate::errors::EscrowError::AlreadyExists)));
     assert_eq!(env.events().all().len(), 0);
 }
+
+#[test]
+fn test_health_check_emits_no_rollback_event() {
+    use soroban_sdk::testutils::{Address as _, Events as _};
+    use soroban_sdk::{symbol_short, Address, IntoVal, Val};
+
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register_contract(None, EscrowContract);
+    let client = crate::EscrowContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    // Arm a rollback trigger and record an error outcome so should_rollback() is true.
+    client.set_rollback_trigger(&admin, &1000);
+    client.report_outcome(&admin, &false);
+    assert!(client.should_rollback());
+
+    // Drain prior events before invoking health_check.
+    let _ = env.events().all();
+
+    let report = client.health_check();
+    assert!(report.error_bps > 0);
+
+    // health_check must never trigger a rollback or emit a `rollback` event.
+    let rollback_topic: Val = symbol_short!("rollback").into_val(&env);
+    for (_, topics, _) in env.events().all().iter() {
+        assert!(
+            topics
+                .get(0)
+                .map_or(true, |t| !t.shallow_eq(&rollback_topic)),
+            "health_check must not emit a rollback event"
+        );
+    }
+    assert_ne!(
+        client.get_rollout_state().phase,
+        shared::rollout::RolloutPhase::RolledBack
+    );
+
+    // get_health_snapshot is also read-only and reflects the same state.
+    let snapshot = client.get_health_snapshot();
+    assert_eq!(snapshot.rollout.rollback_error_bps, 1000);
+    assert_ne!(
+        snapshot.rollout.phase,
+        shared::rollout::RolloutPhase::RolledBack
+    );
+}

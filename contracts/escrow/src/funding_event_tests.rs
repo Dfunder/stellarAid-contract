@@ -136,7 +136,7 @@ fn finalize_atomic_commit_publishes_settled_event() {
     f.escrow
         .create_escrow(&f.commission_id, &f.client, &f.artist, &AMOUNT, &f.config);
 
-    let marker = f.escrow.begin_atomic_commit(&f.commission_id);
+    let marker = f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     assert_eq!(marker.state, AtomicCommitState::InProgress);
 
     f.escrow.confirm_atomic_step(&f.commission_id, &f.client);

@@ -131,10 +131,11 @@ fn begin_atomic_commit_creates_marker() {
     let f = setup();
     fund_escrow(&f);
 
-    let marker = f.escrow.begin_atomic_commit(&f.commission_id);
+    let marker = f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     assert_eq!(marker.state, AtomicCommitState::InProgress);
     assert_eq!(marker.participants, 2);
     assert_eq!(marker.confirmed, 0);
+    assert_eq!(marker.confirmed_by.len(), 0);
     assert_eq!(marker.settled_ledger, None);
 
     let read = f.escrow.get_atomic_commit(&f.commission_id);
@@ -146,7 +147,7 @@ fn begin_atomic_commit_rejects_missing_escrow() {
     let f = setup();
     let err = f
         .escrow
-        .try_begin_atomic_commit(&f.commission_id)
+        .try_begin_atomic_commit(&f.commission_id, &f.client)
         .err()
         .unwrap()
         .unwrap();
@@ -157,14 +158,36 @@ fn begin_atomic_commit_rejects_missing_escrow() {
 fn begin_atomic_commit_rejects_duplicate_marker() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     let err = f
         .escrow
-        .try_begin_atomic_commit(&f.commission_id)
+        .try_begin_atomic_commit(&f.commission_id, &f.client)
         .err()
         .unwrap()
         .unwrap();
     assert_eq!(err, EscrowError::AlreadyExists);
+}
+
+#[test]
+fn begin_atomic_commit_rejects_third_party() {
+    let f = setup();
+    fund_escrow(&f);
+    let stranger = Address::generate(&f.env);
+    let err = f
+        .escrow
+        .try_begin_atomic_commit(&f.commission_id, &stranger)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, EscrowError::Unauthorized);
+}
+
+#[test]
+fn begin_atomic_commit_allows_artist() {
+    let f = setup();
+    fund_escrow(&f);
+    let marker = f.escrow.begin_atomic_commit(&f.commission_id, &f.artist);
+    assert_eq!(marker.state, AtomicCommitState::InProgress);
 }
 
 #[test]
@@ -176,7 +199,7 @@ fn begin_atomic_commit_rejects_released_escrow() {
 
     let err = f
         .escrow
-        .try_begin_atomic_commit(&f.commission_id)
+        .try_begin_atomic_commit(&f.commission_id, &f.client)
         .err()
         .unwrap()
         .unwrap();
@@ -189,7 +212,7 @@ fn begin_atomic_commit_rejects_released_escrow() {
 fn confirm_atomic_step_increments_count() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
 
     let one = f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
     assert_eq!(one, 1);
@@ -201,7 +224,7 @@ fn confirm_atomic_step_increments_count() {
 fn confirm_atomic_step_rejects_overflow() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.artist);
 
@@ -212,6 +235,64 @@ fn confirm_atomic_step_rejects_overflow() {
         .unwrap()
         .unwrap();
     assert_eq!(err, EscrowError::AtomicCommitStateInvalid);
+}
+
+#[test]
+fn confirm_atomic_step_rejects_non_party() {
+    let f = setup();
+    fund_escrow(&f);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
+    let stranger = Address::generate(&f.env);
+
+    let err = f
+        .escrow
+        .try_confirm_atomic_step(&f.commission_id, &stranger)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, EscrowError::Unauthorized);
+}
+
+#[test]
+fn confirm_atomic_step_rejects_duplicate_party() {
+    let f = setup();
+    fund_escrow(&f);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
+    f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
+
+    let err = f
+        .escrow
+        .try_confirm_atomic_step(&f.commission_id, &f.client)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, EscrowError::AlreadyExists);
+}
+
+#[test]
+fn one_signer_cannot_reach_threshold() {
+    let f = setup();
+    fund_escrow(&f);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
+    f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
+
+    // Same signer trying again must fail, so they cannot reach participants=2.
+    let err = f
+        .escrow
+        .try_confirm_atomic_step(&f.commission_id, &f.client)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(err, EscrowError::AlreadyExists);
+
+    // Finalize must still be blocked because only 1 distinct party confirmed.
+    let not_ready = f
+        .escrow
+        .try_finalize_atomic_commit(&f.commission_id)
+        .err()
+        .unwrap()
+        .unwrap();
+    assert_eq!(not_ready, EscrowError::AtomicCommitNotReady);
 }
 
 #[test]
@@ -232,7 +313,7 @@ fn confirm_atomic_step_rejects_when_no_marker() {
 fn finalize_requires_all_participants_confirmed() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
 
     let err = f
@@ -248,7 +329,7 @@ fn finalize_requires_all_participants_confirmed() {
 fn finalize_sets_escrow_released_and_marker_settled() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.artist);
 
@@ -266,7 +347,7 @@ fn finalize_sets_escrow_released_and_marker_settled() {
 fn rollback_leaves_escrow_intact() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
 
     let marker = f.escrow.rollback_atomic_commit(&f.commission_id);
     assert_eq!(marker.state, AtomicCommitState::RolledBack);
@@ -283,7 +364,7 @@ fn rollback_leaves_escrow_intact() {
 fn rollback_after_finalize_is_rejected() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.client);
     f.escrow.confirm_atomic_step(&f.commission_id, &f.artist);
     f.escrow.finalize_atomic_commit(&f.commission_id);
@@ -430,6 +511,7 @@ fn marker_tuple_types_satisfy_contracttype() {
         state: AtomicCommitState::InProgress,
         participants: 2,
         confirmed: 0,
+        confirmed_by: soroban_sdk::Vec::new(&f.env),
         created_ledger: 0,
         settled_ledger: None,
     };
@@ -449,7 +531,7 @@ fn marker_tuple_types_satisfy_contracttype() {
 fn commit_survives_a_multi_transaction_ledger_gap() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
 
     // A gap short of the bounded lifetime must not expire the commit.
     advance(&f.env, ATOMIC_COMMIT_MAX_LIFETIME_LEDGERS - 1);
@@ -464,7 +546,7 @@ fn commit_survives_a_multi_transaction_ledger_gap() {
 fn expired_in_progress_commit_resolves_to_rolled_back() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
 
     advance(&f.env, ATOMIC_COMMIT_MAX_LIFETIME_LEDGERS + 1);
 
@@ -488,7 +570,7 @@ fn expired_in_progress_commit_resolves_to_rolled_back() {
 fn expired_commit_can_no_longer_be_advanced() {
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
     advance(&f.env, ATOMIC_COMMIT_MAX_LIFETIME_LEDGERS + 1);
 
     let err = f
@@ -505,7 +587,7 @@ fn atomic_commit_key_has_a_nonzero_ttl_after_access() {
     use soroban_sdk::testutils::storage::Persistent as _;
     let f = setup();
     fund_escrow(&f);
-    f.escrow.begin_atomic_commit(&f.commission_id);
+    f.escrow.begin_atomic_commit(&f.commission_id, &f.client);
 
     let key = crate::storage::DataKey::AtomicCommit(f.commission_id.clone());
     let ttl = f.env.as_contract(&f.escrow_addr, || {

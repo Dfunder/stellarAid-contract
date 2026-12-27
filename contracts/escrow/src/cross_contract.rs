@@ -4,7 +4,7 @@
 //! Closes #480 – call USDC token contract from Escrow
 //! Closes #656 – atomic escrow-to-commission orchestration
 
-use soroban_sdk::{contracttype, symbol_short, token, Address, Bytes, Env, IntoVal, Symbol};
+use soroban_sdk::{contracttype, symbol_short, token, Address, Bytes, Env, IntoVal, Symbol, Vec};
 
 use crate::errors::EscrowError;
 use crate::storage::{self, CommissionStatus};
@@ -180,6 +180,8 @@ pub struct AtomicCommitMarker {
     pub participants: u32,
     /// Number of sides that confirmed readiness.
     pub confirmed: u32,
+    /// Addresses that have already confirmed (prevents duplicate confirmations).
+    pub confirmed_by: Vec<Address>,
     /// Ledger this flow was opened on.
     pub created_ledger: u32,
     /// Ledger the funds actually settled on (only set when `Settled`).
@@ -246,7 +248,9 @@ fn require_in_progress(marker: &AtomicCommitMarker) -> Result<(), EscrowError> {
 pub fn begin_atomic_commit(
     env: &Env,
     commission_id: &Bytes,
+    caller: Address,
 ) -> Result<AtomicCommitMarker, EscrowError> {
+    caller.require_auth();
     if storage::atomic_marker_exists(env, commission_id) {
         return Err(EscrowError::AlreadyExists);
     }
@@ -257,12 +261,16 @@ pub fn begin_atomic_commit(
     if record.status != CommissionStatus::Locked && record.status != CommissionStatus::Disputed {
         return Err(EscrowError::InvalidStatus);
     }
+    if caller != record.client && caller != record.artist {
+        return Err(EscrowError::Unauthorized);
+    }
 
     let marker = AtomicCommitMarker {
         commission_id: commission_id.clone(),
         state: AtomicCommitState::InProgress,
         participants: ATOMIC_COMMIT_PARTICIPANTS,
         confirmed: 0,
+        confirmed_by: Vec::new(env),
         created_ledger: env.ledger().sequence(),
         settled_ledger: None,
     };
@@ -270,19 +278,32 @@ pub fn begin_atomic_commit(
     Ok(marker)
 }
 
-/// Record that one side has confirmed readiness. Idempotent for a side that
-/// already confirmed (confirmed never exceeds participants).
+/// Record that one side has confirmed readiness. Only the escrow's client or
+/// artist may confirm, and each may confirm at most once.
 pub fn confirm_atomic_step(
     env: &Env,
     commission_id: &Bytes,
     from: Address,
 ) -> Result<u32, EscrowError> {
     from.require_auth();
+    if !storage::escrow_exists(env, commission_id) {
+        return Err(EscrowError::NotFound);
+    }
+    let record = storage::get_escrow(env, commission_id)?;
+    if from != record.client && from != record.artist {
+        return Err(EscrowError::Unauthorized);
+    }
+
     let mut marker = load_marker(env, commission_id)?;
     require_in_progress(&marker)?;
     if marker.confirmed >= marker.participants {
         return Err(EscrowError::AtomicCommitStateInvalid);
     }
+    if marker.confirmed_by.contains(&from) {
+        return Err(EscrowError::AlreadyExists);
+    }
+
+    marker.confirmed_by.push_back(from);
     marker.confirmed = marker
         .confirmed
         .checked_add(1)
@@ -406,6 +427,7 @@ pub fn atomic_escrow_to_commission(
                 state: AtomicCommitState::Failed,
                 participants: ATOMIC_COMMIT_PARTICIPANTS,
                 confirmed: ATOMIC_COMMIT_PARTICIPANTS,
+                confirmed_by: Vec::new(env),
                 created_ledger: env.ledger().sequence(),
                 settled_ledger: None,
             };
@@ -425,6 +447,7 @@ pub fn atomic_escrow_to_commission(
             state: AtomicCommitState::Settled,
             participants: ATOMIC_COMMIT_PARTICIPANTS,
             confirmed: ATOMIC_COMMIT_PARTICIPANTS,
+            confirmed_by: Vec::new(env),
             created_ledger: updated.created_ledger,
             settled_ledger: Some(env.ledger().sequence()),
         };

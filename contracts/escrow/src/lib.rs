@@ -938,8 +938,9 @@ impl EscrowContract {
     pub fn begin_atomic_commit(
         env: Env,
         commission_id: Bytes,
+        caller: Address,
     ) -> Result<AtomicCommitMarker, EscrowError> {
-        cross_contract::begin_atomic_commit(&env, &commission_id)
+        cross_contract::begin_atomic_commit(&env, &commission_id, caller)
     }
 
     /// Record one participant’s readiness confirmation.

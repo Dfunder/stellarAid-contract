@@ -12,19 +12,42 @@
 
 #![no_std]
 
-use soroban_sdk::{contractimpl, Address, BytesN, Env, Map, Symbol, symbol};
+use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Map};
 
 mod errors;
 mod storage;
+
+#[cfg(test)]
+mod test;
 
 pub use errors::DaoError;
 
 use storage::{Proposal, ProposalStatus};
 
-const SNAPSHOT: Symbol = symbol!("snapshot");
+#[contract]
+pub struct Dao;
 
 #[contractimpl]
 impl Dao {
+    /// Initialize the DAO contract with an admin address.
+    ///
+    /// One-shot: a second call returns [`DaoError::AlreadyInitialized`] and
+    /// leaves the stored admin and proposal counter untouched (#1124).
+    pub fn initialize(env: Env, admin: Address) -> Result<(), DaoError> {
+        admin.require_auth();
+        if storage::read_admin(&env).is_some() {
+            return Err(DaoError::AlreadyInitialized);
+        }
+        storage::write_admin(&env, &admin);
+        // The proposal counter is not reset here: if any state exists it is
+        // preserved, and on a fresh contract it defaults to zero.
+        Ok(())
+    }
+
+    pub fn get_admin(env: Env) -> Option<Address> {
+        storage::read_admin(&env)
+    }
+
     pub fn create_proposal(
         env: Env,
         creator: Address,
@@ -41,9 +64,13 @@ impl Dao {
         }
 
         let count = storage::read_proposal_count(&env);
-        let id: BytesN<32> = env.crypto().sha256(&count.to_le_bytes());
+        let next_count = count
+            .checked_add(1)
+            .ok_or(DaoError::ProposalCountOverflow)?;
+        let preimage = Bytes::from_array(&env, &count.to_le_bytes());
+        let id: BytesN<32> = env.crypto().sha256(&preimage).into();
         let proposal = Proposal {
-            id,
+            id: id.clone(),
             creator,
             voting_start,
             voting_end,
@@ -51,9 +78,10 @@ impl Dao {
             yes_weight: 0,
             no_weight: 0,
             status: ProposalStatus::Open,
+            snapshot: Map::new(&env),
         };
         storage::write_proposal(&env, &id, &proposal);
-        storage::write_proposal_count(&env, count + 1);
+        storage::write_proposal_count(&env, next_count);
         Ok(id)
     }
 
@@ -105,9 +133,9 @@ impl Dao {
             return Err(DaoError::ZeroWeight);
         }
         if support {
-            proposal.yes_weight += weight;
+            proposal.yes_weight = proposal.yes_weight.saturating_add(weight);
         } else {
-            proposal.no_weight += weight;
+            proposal.no_weight = proposal.no_weight.saturating_add(weight);
         }
         storage::write_proposal(&env, &id, &proposal);
         Ok(())

@@ -34,6 +34,10 @@ pub enum EscrowError {
     CircuitBreakerTripped = 21,
     /// Dispute TTL is below the minimum allowed value.
     InvalidTtl = 22,
+    /// Alert thresholds are inverted, exceed 10000 bps, or use a zero window (#1100).
+    InvalidAlertConfig = 23,
+    /// Rollback error-rate trigger is zero or above 10000 bps (#1100).
+    InvalidRollbackTrigger = 24,
 }
 
 impl From<shared::guard::ReentrancyError> for EscrowError {
@@ -86,6 +90,13 @@ impl core::fmt::Display for EscrowError {
                 "circuit breaker is tripped; operations are temporarily halted"
             ),
             Self::InvalidTtl => write!(f, "dispute TTL must be at least ESCROW_TTL_LEDGERS"),
+            Self::InvalidAlertConfig => write!(
+                f,
+                "invalid alert config: bps out of range, inverted, or zero window"
+            ),
+            Self::InvalidRollbackTrigger => {
+                write!(f, "rollback trigger must be between 1 and 10000 bps")
+            }
         }
     }
 }
@@ -114,5 +125,7 @@ pub fn get_suggestion(error: EscrowError) -> Symbol {
         EscrowError::TokenBalanceMismatch => symbol_short!("BAD_BAL"),
         EscrowError::CircuitBreakerTripped => symbol_short!("CB_TRIP"),
         EscrowError::InvalidTtl => symbol_short!("BAD_TTL"),
+        EscrowError::InvalidAlertConfig => symbol_short!("BAD_ALRT"),
+        EscrowError::InvalidRollbackTrigger => symbol_short!("BAD_TRIG"),
     }
 }

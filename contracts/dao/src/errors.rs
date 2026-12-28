@@ -1,8 +1,9 @@
 //! Typed errors for the DAO contract.
 
-use soroban_sdk::{Error, StatusType};
+use soroban_sdk::contracterror;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum DaoError {
     NotFound = 1,
@@ -15,10 +16,6 @@ pub enum DaoError {
     InvalidWindow = 8,
     StartInPast = 9,
     Unauthorized = 10,
-}
-
-impl From<DaoError> for Error {
-    fn from(error: DaoError) -> Self {
-        Error::from(StatusType::ContractError).with_code(error as u32)
-    }
+    AlreadyInitialized = 11,
+    ProposalCountOverflow = 12,
 }
